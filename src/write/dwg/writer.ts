@@ -10,7 +10,7 @@ import {
   type SectionInput,
 } from "./container.ts";
 import { isString } from "./guards.ts";
-import { buildDatabase, FIXED_DATE, pictureTexts, isDimension } from "./database.ts";
+import { buildDatabase, pictureTexts, isDimension } from "./database.ts";
 import {
   encodeAuxHeader,
   encodeClassesSection,
@@ -295,7 +295,7 @@ export function writeDwg(drawing: Drawing, options: WriteOptions = {}): Uint8Arr
       section("", 0, new Uint8Array(0)),
       section("AcDb:RevHistory", 8, encodeRevHistory()),
       section("AcDb:AcDbObjects", 7, db.objects),
-      section("AcDb:ObjFreeSpace", 6, encodeObjFreeSpace(db.objectCount, FIXED_DATE)),
+      section("AcDb:ObjFreeSpace", 6, encodeObjFreeSpace(db.objectCount, db.date)),
       section("AcDb:Template", 5, encodeTemplate(db.measurement)),
       section("AcDb:Handles", 4, encodeObjectMap(db.map)),
       section("AcDb:Classes", 3, encodeClassesSection(db.classes)),
@@ -306,8 +306,8 @@ export function writeDwg(drawing: Drawing, options: WriteOptions = {}): Uint8Arr
           versionCode: VERSION_CODE,
           maintenanceVersion: 0,
           saveCount: 1,
-          created: FIXED_DATE,
-          updated: FIXED_DATE,
+          created: db.date,
+          updated: db.date,
           handSeed: db.handSeed,
         }),
       ),

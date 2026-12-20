@@ -15,7 +15,10 @@ import type {
   Drawing,
   Entity,
   Hatch,
-  HatchLoop,
+  AttributePlacement,
+  HatchEdge,
+  HatchEdgeLoop,
+  HatchPolylineLoop,
   HatchPattern,
   Image,
   Underlay,
@@ -605,7 +608,45 @@ function formChecks(all: boolean, typed = all): FormChecks {
     } else list(number)(value, at, problems);
   };
 
-  const loop = fields<HatchLoop>({ points: list(point) }, { bulges: list(number) });
+  const polylineLoop = fields<HatchPolylineLoop>({ points: list(point) }, { bulges: list(number) });
+
+  const EDGES = {
+    line: fields<Extract<HatchEdge, { kind: "line" }>>({ kind, from: point, to: point }, {}),
+    arc: fields<Extract<HatchEdge, { kind: "arc" }>>(
+      { kind, center: point, radius: number, startAngle: number, endAngle: number },
+      { clockwise: boolean },
+    ),
+    spline: fields<Extract<HatchEdge, { kind: "spline" }>>(
+      { kind, degree: number, knots: list(number), controlPoints: list(point) },
+      { weights: list(number) },
+    ),
+  } satisfies Record<HatchEdge["kind"], FieldsCheck>;
+
+  const edgeKind = oneOf(...Object.keys(EDGES));
+
+  /** An edge of a hatch's loop: the fields of its kind. */
+  const edge: Check = (value, at, problems, extra) => {
+    if (!object(value)) {
+      problems.push(`${at} ${PLAIN_OBJECT}`);
+
+      return;
+    }
+
+    const named: unknown = value.kind;
+
+    if (isString(named) && Object.hasOwn(EDGES, named)) {
+      // SAFETY: `Object.hasOwn` has found it one of the table's keys.
+      EDGES[named as HatchEdge["kind"]](value, at, problems, extra);
+    } else edgeKind(named, inside(at, "kind"), problems);
+  };
+
+  const edgeLoop = fields<HatchEdgeLoop>({ edges: list(edge) }, {});
+
+  /** A loop is of edges when it has them, and of a polyline's points otherwise. */
+  const loop: FieldsCheck = (value, at, problems, extra) =>
+    (value.edges === undefined ? polylineLoop : edgeLoop)(value, at, problems, extra);
+
+  const attributePlacement = fields<AttributePlacement>({}, { at: point, layer: string });
 
   const shared = {
     id: ruled(string),
@@ -652,7 +693,10 @@ function formChecks(all: boolean, typed = all): FormChecks {
       },
     ),
     circle: fields<Circle>({ kind, layer: string, center: point, radius: number }, shared),
-    point: fields<PointEntity>({ kind, layer: string, at: point }, { ...shared, rotation: number }),
+    point: fields<PointEntity>(
+      { kind, layer: string, at: point },
+      { ...shared, rotation: number, elevation: number },
+    ),
     arc: fields<Arc>(
       { kind, layer: string, center: point, radius: number, startAngle: number, endAngle: number },
       shared,
@@ -696,6 +740,7 @@ function formChecks(all: boolean, typed = all): FormChecks {
         plotStyle: ruled(string),
         rotation: number,
         attributes: ruled(map(string)),
+        attributePlacement: ruled(map(record(attributePlacement))),
         view: string,
       },
     ),
@@ -916,7 +961,7 @@ function formChecks(all: boolean, typed = all): FormChecks {
     // A rule of `lint` reports the pattern and the gradient, whatever their types.
     hatch: fields<Hatch>(
       { kind, layer: string, loops: list(record(loop)) },
-      { ...shared, pattern: LEFT, gradient: LEFT },
+      { ...shared, pattern: LEFT, gradient: LEFT, style: oneOf("normal", "outer", "ignore") },
     ),
     wipeout: fields<Wipeout>({ kind, layer: string, points: list(point) }, shared),
     // A rule of `lint` reports the columns, the cells and the heights, whatever their type.
@@ -1159,7 +1204,7 @@ function formChecks(all: boolean, typed = all): FormChecks {
   const block = record(
     fields<Block>(
       { name: ruled(string), entities: table(entity) },
-      { base: point, attributes: table(attribute) },
+      { base: point, attributes: table(attribute), unitless: boolean },
     ),
   );
 
@@ -1228,6 +1273,7 @@ function formChecks(all: boolean, typed = all): FormChecks {
       patterns: ruled(table(pattern)),
       // lint judges the style whole, as the builder does.
       pointStyle: LEFT,
+      date: ruled(string),
       // lint judges the list whole: each face is the reader's.
       fonts: LEFT,
       // lint judges them whole.

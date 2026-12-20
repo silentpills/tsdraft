@@ -40,6 +40,22 @@ styles. If you handle every `LintRule`, add `"plot-style"`.
 - Give a layer a `description`, which the leading CAD app's layer manager shows.
 - `lint` reports a plot style the drawing does not list, or a table of the other mode, with the
   new rule `plot-style`. Breaking: exhaustive checks of `LintRule` need `"plot-style"`.
+- Give a hatch loops of edges: `{ edges }`, each a `line`, an `arc` of a circle or a `spline`
+  by its controls. DXF and DWG write them as edge boundary paths with the numbers given, the
+  readers return them, and the pictures, extents, `lint` and edits draw and check each edge.
+  An arc with `clockwise: true` holds its angles measured clockwise, as the file does. See
+  [Loops of edges](docs/fills.md#loops-of-edges).
+- Set a hatch's island style with `d.hatch(loops, { style: "outer" })` or `"ignore"`, group 75.
+  Such a hatch marks each loop external or outermost by where it lies, and the pictures fill
+  what the leading CAD app does. See [Islands](docs/fills.md#islands).
+- Give a point an elevation with `d.point(at, { elevation })`, its Z in DXF and DWG.
+- Move an attribute of an insert to its own point and layer with
+  `attributePlacement: { TAG: { at, layer } }`. See
+  [Place an attribute of an insert](docs/blocks.md#place-an-attribute-of-an-insert).
+- Define a block that states no units with `d.block(name, { unitless: true }, draw)`.
+- State the day a drawing was created and updated with `createDrawing({ date: "2026-12-20" })`:
+  `$TDCREATE`, `$TDUCREATE`, `$TDUPDATE` and `$TDUUPDATE` in DXF, and the DWG header's dates.
+  Without it, a DXF states none and a DWG 1 January 2000 as before.
 - The DWG reader and editor decode an entity that has a plot style of its own. In a DWG of 2007
   or later its plot style flags follow its shadow flags. They were read before its material flags.
 

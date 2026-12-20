@@ -315,6 +315,9 @@ const R12_HATCHES =
 
 const R12_POINTS = 'tsdraft writes no points to R12 drawings. Use DXF version "R2018" for a point';
 
+const R12_DATE =
+  'tsdraft writes no date to R12 drawings. Use DXF version "R2018" for a drawing that states its date';
+
 const R12_CURVES =
   'tsdraft writes no ellipses or splines to R12 drawings. Use DXF version "R2018" for a curve';
 
@@ -2317,6 +2320,7 @@ export const R12_ONLY = {
   tables: R12_TABLES,
   curves: R12_CURVES,
   points: R12_POINTS,
+  date: R12_DATE,
 } as const;
 
 export { SPLINE_DEGREE_MOST };
@@ -2822,6 +2826,33 @@ export const HATCH_NO_LOOPS = "a hatch needs at least one loop";
 /** What is wrong with a loop of too few points. */
 export const HATCH_LOOP_POINTS =
   "a loop needs at least 3 points, or 2 joined by an arc, so that it closes around an area";
+
+/** What is wrong with a loop of edges that has none. */
+export const HATCH_NO_EDGES = "a loop of edges needs at least one edge";
+
+/** The most loops times their sides a hatch of the outer or the ignore style may have. */
+export const HATCH_STYLE_MOST = 1_000_000;
+
+/** What is wrong with a hatch of the outer or the ignore style whose loops are too many to nest. */
+export const HATCH_STYLE_WORK = `its style tests where each loop lies against every other loop's sides, so its loops times their sides must be at most ${HATCH_STYLE_MOST.toLocaleString("en-US")}: draw it as more hatches, or of the normal style`;
+
+/** What is wrong with an arc edge's angles. */
+export const HATCH_EDGE_ANGLES = "an arc edge's angles must be from 0 to 360";
+
+/** What is wrong with an arc edge whose angles are one as written. */
+export const HATCH_EDGE_SWEEP =
+  "an arc edge's start and end angles must differ once rounded to the 6 decimals tsdraft writes: a whole circle runs from 0 to 360";
+
+/**
+ * What is wrong with an edge that does not end where the next starts, after `edge K`, with `NEXT`
+ * for the index of the next.
+ */
+export const HATCH_EDGES_MEET =
+  "does not end where edge NEXT starts: a loop's edges run end to end, each starting where the one before ends and the first where the last ends, to within 0.000001 as written";
+
+/** What is wrong with a loop of edges that closes around no area. */
+export const HATCH_EDGE_LOOP_AREA =
+  "a loop of edges must close around an area: three lines or more, or an arc or a spline among its edges";
 
 /** What is wrong with a wipeout of too few points. */
 export const WIPEOUT_POINTS = "a wipeout needs at least 3 points";
@@ -4332,6 +4363,22 @@ export const ATTRIBUTES_TYPE = "attributes must be an object of values by tag";
  */
 export function undefinedAttributeProblem(tag: string, block: string): string {
   return `Block ${JSON.stringify(block)} has no attribute with the tag ${JSON.stringify(tag)}. An attribute's place, height and style come from its definition, so this value would not be written`;
+}
+
+/** What an insert's `attributePlacement` must be. */
+export const ATTRIBUTE_PLACEMENT_TYPE =
+  "attributePlacement must be an object of placements by tag, each { at?, layer? }";
+
+/** What an attribute's placement on an insert must hold. */
+export const ATTRIBUTE_PLACEMENT_FIELDS =
+  "it must be an object with a point, at, a layer, or both, and nothing else";
+
+/**
+ * Returns what is wrong with an insert that places an attribute its block does not define. The
+ * rule depends on the drawing, so it has no type.
+ */
+export function undefinedAttributePlacementProblem(tag: string, block: string): string {
+  return `Block ${JSON.stringify(block)} has no attribute with the tag ${JSON.stringify(tag)}, so the insert has no attribute to place there`;
 }
 
 /** Returns what is wrong with a drawing's format version, or undefined when tsdraft reads it. */

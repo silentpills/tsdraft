@@ -1,4 +1,12 @@
-import { isBoolean, isFunction, isKeyed, isNumber, isObjectOrArray, isString } from "./guards.ts";
+import {
+  isBoolean,
+  isFunction,
+  isKeyed,
+  isNumber,
+  isObjectOrArray,
+  isRecord,
+  isString,
+} from "./guards.ts";
 import { entityColorProblem } from "./colors.ts";
 import { entityTransparencyProblem } from "./transparency.ts";
 import type { ParagraphColumns } from "./paragraphs.ts";
@@ -76,8 +84,11 @@ import {
   type PlotStyleTable,
 } from "./papers.ts";
 import { BUILT_IN_LINETYPES, builtInLinetype, libraryLinetype } from "./linetypes.ts";
+import { DATE_FORM, dateProblem } from "./dates.ts";
 import { arcsAlong, cloud, donut, MAX_CLOUD_ARCS, rounded } from "./polylines.ts";
 import {
+  edgeLoopProblems,
+  HATCH_STYLES,
   hatchSpread,
   loopsBox,
   onOneLine,
@@ -180,6 +191,9 @@ import {
   textStyleNameProblem,
   textStyleProblem,
   undefinedAttributeProblem,
+  undefinedAttributePlacementProblem,
+  ATTRIBUTE_PLACEMENT_FIELDS,
+  ATTRIBUTE_PLACEMENT_TYPE,
   undefinedBlockProblem,
   leaderBlockContentProblem,
   undefinedDimensionStyleProblem,
@@ -643,6 +657,11 @@ export interface PointEntity extends EntityBase {
   readonly at: Point;
   /** How far its figure is turned, in degrees counterclockwise, from 0 up to 360. Defaults to 0. */
   readonly rotation?: number;
+  /**
+   * Its Z, the height of the point above the plan, which the file holds with its X and Y and the
+   * pictures leave out. Defaults to 0.
+   */
+  readonly elevation?: number;
 }
 
 /** Angles are in degrees from 0 up to 360, counterclockwise from +X, as in DXF. */
@@ -840,10 +859,26 @@ export interface Insert extends Placed, Viewed {
    */
   readonly attributes?: Readonly<Record<string, string>>;
   /**
+   * By tag: the layer an attribute of this insert is on, and the point it is justified to, in
+   * place of its definition's. The point is in the coordinates of the space the insert is drawn
+   * in, model space, a layout's paper or the block that holds the insert, and is what the
+   * definition's own `at` would become under the insert's scale, rotation and place. The layer is
+   * a layer of the drawing. A tag the block does not define is refused.
+   */
+  readonly attributePlacement?: Readonly<Record<string, AttributePlacement>>;
+  /**
    * Its own named plot style, one of the drawing's `plotStyles.named`, in a drawing that plots
    * with named plot styles. Defaults to its layer's.
    */
   readonly plotStyle?: string;
+}
+
+/** Where an insert puts one of its attributes, and on what layer, in place of its definition's. */
+export interface AttributePlacement {
+  /** The point the attribute is justified to, in the coordinates of the insert's space. */
+  readonly at?: Point;
+  /** A layer of the drawing. */
+  readonly layer?: string;
 }
 
 interface DimensionTextPlacement {
@@ -1231,11 +1266,53 @@ export interface Underlay extends EntityBase {
  * A closed outline of a hatch: from each point to the next and from the last back to the first,
  * each side straight or an arc by its bulge, as a closed `Polyline`'s sides are.
  */
-export interface HatchLoop {
+export interface HatchPolylineLoop {
   readonly points: readonly Point[];
   /** The bulge of each side, one for each, as `Polyline.bulges`. Defaults to every side straight. */
   readonly bulges?: readonly number[];
 }
+
+/**
+ * A closed outline of a hatch made of edges: lines, arcs of circles and splines, each starting
+ * where the one before ends, and the first where the last ends.
+ */
+export interface HatchEdgeLoop {
+  readonly edges: readonly HatchEdge[];
+}
+
+/**
+ * An edge of a hatch's loop. A line runs from `from` to `to`. An arc runs about `center` from its
+ * start angle to its end angle, in degrees from 0 to 360, counterclockwise unless `clockwise`; a
+ * whole circle runs from 0 to 360. A clockwise arc holds its angles as the file does, measured
+ * clockwise: it runs from the point at `-startAngle` to the point at `-endAngle`. A spline is a
+ * B-spline by its control points, as `ControlSpline` is, rational when it has weights.
+ */
+export type HatchEdge =
+  | { readonly kind: "line"; readonly from: Point; readonly to: Point }
+  | {
+      readonly kind: "arc";
+      readonly center: Point;
+      readonly radius: number;
+      /** Degrees, from 0 to 360. */
+      readonly startAngle: number;
+      /** Degrees, from 0 to 360. */
+      readonly endAngle: number;
+      /** True for an arc that runs clockwise. Defaults to false. */
+      readonly clockwise?: boolean;
+    }
+  | {
+      readonly kind: "spline";
+      /** From 1 up to `SPLINE_DEGREE_MOST`. */
+      readonly degree: number;
+      /** One more than the control points and the degree together, none less than the one before. */
+      readonly knots: readonly number[];
+      readonly controlPoints: readonly Point[];
+      /** One for each control point, each above 0. Every weight is 1 when left out. */
+      readonly weights?: readonly number[];
+    };
+
+/** A closed outline of a hatch: a polyline's points and bulges, or edges. */
+export type HatchLoop = HatchPolylineLoop | HatchEdgeLoop;
 
 /** One line of a pattern's definition, in its file's units. */
 export interface PatternLine {
@@ -1320,7 +1397,17 @@ export interface Hatch extends EntityBase {
   readonly pattern?: HatchPatternChoice;
   /** Its gradient, never with a pattern. Missing, it is solid or a pattern. */
   readonly gradient?: HatchGradient;
+  /**
+   * How it fills loops inside loops, DXF group 75: `normal` by the parity of the loops around a
+   * point, so a loop inside another is a hole and one inside a hole fills again; `outer` the
+   * outermost area only, so a hole's islands are left empty; `ignore` all inside the outermost
+   * loops. Missing, `normal`.
+   */
+  readonly style?: HatchStyle;
 }
+
+/** How a hatch fills loops inside loops, as `Hatch.style` says. */
+export type HatchStyle = "normal" | "outer" | "ignore";
 
 /**
  * A wipeout: a polygon filled with the paper's color, which hides what is drawn before it, such
@@ -1695,6 +1782,12 @@ export interface Block {
   readonly entities: readonly Entity[];
   /** The attribute definitions, in the order CAD asks for their values. */
   readonly attributes?: readonly AttributeDefinition[];
+  /**
+   * True for a block that states no units, so that CAD never scales an insert of it from the
+   * drawing's units to another's: an insert draws it at its own scale whatever `$INSUNITS` says.
+   * Missing or false, the block is in the drawing's units.
+   */
+  readonly unitless?: boolean;
 }
 
 /**
@@ -1863,6 +1956,12 @@ export interface Drawing {
   /** What figure every point plots as, and how big. Defaults to a dot. */
   readonly pointStyle?: PointStyle;
   /**
+   * The day the drawing states it was created and last updated, as YYYY-MM-DD, such as
+   * `"2026-12-20"`: at midnight, in `$TDCREATE`, `$TDUCREATE`, `$TDUPDATE` and `$TDUUPDATE`.
+   * Missing, a DXF states none and a DWG 1 January 2000. R2018 only.
+   */
+  readonly date?: string;
+  /**
    * The plot style table model space and each layout without one of its own plot with, and for a
    * drawing that plots with named plot styles, its styles. Missing, the drawing plots by color,
    * and each layout with `"monochrome.ctb"`.
@@ -1989,6 +2088,11 @@ export interface DrawingOptions<
   readonly recordCalls?: boolean;
   /** What figure every point plots as, and how big. Defaults to a dot. R2018 only. */
   readonly pointStyle?: PointStyle;
+  /**
+   * The day the drawing states it was created and last updated, as YYYY-MM-DD, such as
+   * `"2026-12-20"`. Missing, a DXF states none and a DWG 1 January 2000. R2018 only.
+   */
+  readonly date?: string;
   /**
    * Faces of TrueType outlines from `readFontFace`, which a text style names by its `.ttf` or
    * `.otf` file as its font, such as `"IBMPlexSansCondensed-Bold.ttf"`, and a paragraph's `\f`
@@ -2363,6 +2467,8 @@ export interface PointOptions<
 > extends EntityOptions<V, T, W, L, I, Z, P, EntityColor, X> {
   /** How far the figure is turned, in degrees counterclockwise. Brought into 0 up to 360. */
   readonly rotation?: number;
+  /** Its Z, the height of the point above the plan, which the pictures leave out. Defaults to 0. */
+  readonly elevation?: number;
 }
 
 export interface EllipseOptions<
@@ -2485,8 +2591,10 @@ export type HatchOptions<
   G extends HatchGradient = HatchGradient,
   C extends EntityColorGiven = EntityColor,
   X extends string = never,
-> = EntityOptions<V, T, W, L, I, Z, P, C, X> &
-  (
+> = EntityOptions<V, T, W, L, I, Z, P, C, X> & {
+  /** How it fills loops inside loops: `normal`, the default, `outer` or `ignore`. */
+  readonly style?: HatchStyle;
+} & (
     | {
         /**
          * The lines it is drawn with in its pen: a pattern that `patterns()` added, by its name,
@@ -2888,6 +2996,11 @@ interface Size<Role, Height, Style> {
 export interface BlockOptions {
   /** The point of the block that an insert puts at its `at`. Defaults to `[0, 0]`. */
   readonly base?: PointInput;
+  /**
+   * True for a block that states no units, which CAD never scales from the drawing's units to
+   * another's. Defaults to false: the block is in the drawing's units.
+   */
+  readonly unitless?: boolean;
 }
 
 /**
@@ -2997,6 +3110,17 @@ interface InsertFields<I extends string, C extends EntityColorGiven = EntityColo
   readonly plotStyle?: string;
   /** A value for each attribute to set, by its tag. The others have their default values. */
   readonly attributes?: Readonly<Record<string, string>>;
+  /**
+   * By tag: the point an attribute is justified to, in the coordinates of the space the insert is
+   * drawn in, and the layer it is on, a layer of the drawing, in place of its definition's.
+   */
+  readonly attributePlacement?: Readonly<Record<string, AttributePlacementInput>>;
+}
+
+/** Where an insert puts one of its attributes, and on what layer, as `insert()` takes it. */
+export interface AttributePlacementInput {
+  readonly at?: PointInput;
+  readonly layer?: string;
 }
 
 interface Scaled<ViewOf, Scale> {
@@ -3855,6 +3979,7 @@ type Method = Parameters<typeof holdCall>[0];
 interface OpenBlock {
   readonly name: string;
   readonly base?: Point;
+  readonly unitless: boolean;
   readonly entities: Entity[];
   readonly attributes: AttributeDefinition[];
   /** The call that drew each entity, when calls are recorded. */
@@ -4032,6 +4157,8 @@ export class DrawingBuilder<
   readonly dxf: V;
   readonly linetypeScale: number;
   readonly #pointStyle: PointStyle | undefined;
+  /** The day `createDrawing({ date })` gives, as YYYY-MM-DD. */
+  readonly #date: string | undefined;
   /** The faces `createDrawing({ fonts })` registers, which a text style names by its file. */
   readonly #fonts: readonly TextFont[] = [];
   /** The plot style table and named styles `createDrawing({ plotStyles })` gives. */
@@ -4137,6 +4264,15 @@ export class DrawingBuilder<
       if (problem) throw new Error(`linetypeScale: ${problem}`);
     }
 
+    const date: unknown = options.date;
+
+    if (date !== undefined) {
+      if (dxf === "R12") throw new Error(`date: ${R12_ONLY.date}`);
+
+      if (dateProblem({ date })) throw new Error(`${DATE_FORM}, not ${shown(date)}`);
+    }
+
+    this.#date = isString(date) ? date : undefined;
     const pointStyle = options.pointStyle;
 
     if (pointStyle !== undefined) {
@@ -5019,10 +5155,23 @@ export class DrawingBuilder<
         refuse("geometry", capitalized(HATCH_NO_LOOPS));
 
       const loops = given.map((loop, k): HatchLoop => {
-        if (!isObjectOrArray(loop) || !Array.isArray(loop.points))
-          return refuse("geometry", `Loop ${k} must be { points, bulges? }`);
-        const points = loop.points.map(pt);
-        const bulges = loop.bulges;
+        const fields: { readonly points?: unknown; readonly edges?: unknown } = loop;
+
+        if (isRecord(loop) && fields.edges !== undefined) {
+          const edges = edgeLoopCopy(fields, k);
+          const problem = edgeLoopProblems({ edges })[0];
+
+          if (problem) refuse("geometry", `Loop ${k}: ${problem}`);
+
+          return { edges };
+        }
+
+        if (!isObjectOrArray(loop) || !Array.isArray(fields.points))
+          return refuse("geometry", `Loop ${k} must be { points, bulges? } or { edges }`);
+        // SAFETY: an object with no edges and a list of points is a loop of a polyline's points.
+        const polyline = loop as HatchPolylineLoop;
+        const points = polyline.points.map(pt);
+        const bulges = polyline.bulges;
 
         const problem =
           polylineSidesProblems(points.length, bulges, undefined, undefined)[0] ??
@@ -5042,11 +5191,18 @@ export class DrawingBuilder<
       if (choice !== undefined && shade !== undefined)
         refuse("hatch-gradient", capitalized(GRADIENT_WITH_PATTERN));
 
+      const style: unknown = options.style;
+
+      if (style !== undefined && !HATCH_STYLES.some((s) => s === style))
+        refuse("hatch", `A hatch's style must be ${HATCH_STYLES.map((s) => `"${s}"`).join(", ")}`);
       let hatch: Hatch = { kind: "hatch", layer: this.#current, loops };
 
       if (choice !== undefined) hatch = { ...hatch, pattern: this.#hatchPattern(choice, loops) };
 
       if (shade !== undefined) hatch = { ...hatch, gradient: hatchGradientCopy(shade) };
+
+      // The default is left out, so that a hatch drawn without one is as it was.
+      if (style === "outer" || style === "ignore") hatch = { ...hatch, style };
 
       return hatch;
     });
@@ -5430,6 +5586,7 @@ export class DrawingBuilder<
    * const d = createDrawing({ pointStyle: { figure: "cross", circle: true, size: 0.25 } });
    * d.point([10, 5]);
    * d.point([12, 5], { rotation: 30 });
+   * d.point([14, 5], { elevation: 102.37 });
    * ```
    */
   point<
@@ -5443,9 +5600,18 @@ export class DrawingBuilder<
       if (this.dxf === "R12") refuse("geometry", R12_ONLY.points);
       const rotation = options.rotation === undefined ? 0 : turn(num(options.rotation, "rotation"));
 
-      const point = { kind: "point" as const, layer: this.#current, at: pt(at) };
+      const elevation =
+        options.elevation === undefined
+          ? 0
+          : kept(num(options.elevation, "elevation"), "elevation");
 
-      return rotation === 0 ? point : { ...point, rotation };
+      const point: PointEntity = { kind: "point", layer: this.#current, at: pt(at) };
+
+      return {
+        ...point,
+        ...(rotation !== 0 && { rotation }),
+        ...(elevation !== 0 && { elevation }),
+      };
     });
   }
 
@@ -5980,6 +6146,10 @@ export class DrawingBuilder<
       }
 
       const base = options?.base === undefined ? undefined : pt(options.base);
+      const unitless: unknown = options?.unitless;
+
+      if (unitless !== undefined && !isBoolean(unitless))
+        fail("block", "unitless must be true or false");
       const handles = blockHandles(requested);
       const what = `the block ${JSON.stringify(requested)}`;
       const taken: string[] = [];
@@ -5992,6 +6162,7 @@ export class DrawingBuilder<
 
       open = {
         ...(base && (base[0] !== 0 || base[1] !== 0) ? { ...named, base } : named),
+        unitless: unitless === true,
         entities: [],
         attributes: [],
         calls: this.#calls ? [] : undefined,
@@ -6038,6 +6209,8 @@ export class DrawingBuilder<
       : { name: open.name, entities: open.entities };
 
     if (open.attributes.length > 0) block = { ...block, attributes: open.attributes };
+
+    if (open.unitless) block = { ...block, unitless: true };
     this.#blocks.set(layerKey(requested), block);
 
     return this;
@@ -6253,6 +6426,7 @@ export class DrawingBuilder<
       readonly view?: unknown;
       readonly rotation?: number;
       readonly attributes?: unknown;
+      readonly attributePlacement?: unknown;
       readonly id?: unknown;
     },
   ): Insert {
@@ -6326,8 +6500,17 @@ export class DrawingBuilder<
       return refuse("undefined-attribute", ATTRIBUTES_TYPE);
     }
 
+    const placing: unknown = options.attributePlacement;
+
+    if (placing !== undefined && (!isObjectOrArray(placing) || Array.isArray(placing))) {
+      return refuse("undefined-attribute", ATTRIBUTE_PLACEMENT_TYPE);
+    }
+
     if (!placed) {
-      if (set !== undefined && Object.keys(set).length > 0) {
+      if (
+        (set !== undefined && Object.keys(set).length > 0) ||
+        (placing !== undefined && Object.keys(placing).length > 0)
+      ) {
         refuse("undefined-attribute", XREF_ATTRIBUTES);
       }
 
@@ -6360,6 +6543,42 @@ export class DrawingBuilder<
       }
 
       if (Object.keys(values).length > 0) insert = { ...insert, attributes: values };
+    }
+
+    if (placing !== undefined) {
+      const placements: Record<string, AttributePlacement> = {};
+
+      for (const [tag, given] of Object.entries(placing)) {
+        if (!definitions.some((d) => d.tag === tag))
+          refuse("undefined-attribute", undefinedAttributePlacementProblem(tag, placed.name));
+        const about = `the placement of attribute ${JSON.stringify(tag)}`;
+
+        if (!isRecord(given)) return refuse("geometry", `${about}: ${ATTRIBUTE_PLACEMENT_FIELDS}`);
+        const { at: point, layer, ...rest } = given;
+
+        if (Object.keys(rest).length > 0 || (point === undefined && layer === undefined))
+          refuse("geometry", `${about}: ${ATTRIBUTE_PLACEMENT_FIELDS}`);
+
+        if (layer !== undefined) {
+          if (!isString(layer)) refuse("undefined-layer", `${about}: a layer is named by a string`);
+          // SAFETY: a layer the check above passed is a string.
+          const known = this.#layers.get(layerKey(layer as string));
+
+          if (!known) refuse("undefined-layer", `${about}: layer ${shown(layer)} is not defined`);
+        }
+
+        // SAFETY: `pt` refuses a value that is not a list of two finite numbers.
+        const moved = point === undefined ? undefined : pt(point as PointInput);
+        const name = this.#layers.get(layerKey(isString(layer) ? layer : ""))?.name;
+
+        placements[tag] = {
+          ...(moved && { at: moved }),
+          ...(name !== undefined && { layer: name }),
+        };
+      }
+
+      if (Object.keys(placements).length > 0)
+        insert = { ...insert, attributePlacement: placements };
     }
 
     for (const definition of definitions) {
@@ -8873,6 +9092,8 @@ export class DrawingBuilder<
 
     if (this.#pointStyle) drawing = { ...drawing, pointStyle: this.#pointStyle };
 
+    if (this.#date !== undefined) drawing = { ...drawing, date: this.#date };
+
     if (this.#fonts.length > 0) drawing = { ...drawing, fonts: this.#fonts };
 
     if (this.#plotStyles) drawing = { ...drawing, plotStyles: this.#plotStyles };
@@ -9979,6 +10200,81 @@ function kept(value: number, label: string): number {
   if (problem) refuse("geometry", `${label}: ${problem}`);
 
   return value;
+}
+
+/**
+ * A copy of a hatch loop's edges, each a line, an arc or a spline with fields of the right types,
+ * so changing the caller's lists cannot change the hatch. `edgeLoopProblems` judges the numbers.
+ */
+function edgeLoopCopy(loop: { readonly edges?: unknown }, k: number): HatchEdge[] {
+  const given = loop.edges;
+
+  if (!Array.isArray(given)) return refuse("geometry", `Loop ${k}: its edges must be a list`);
+  const edges: readonly unknown[] = given;
+
+  return edges.map((edge, j): HatchEdge => {
+    const at = `Loop ${k}, edge ${j}`;
+
+    if (!isRecord(edge))
+      return refuse("geometry", `${at} must be a line, an arc or a spline, { kind, ... }`);
+
+    const number = (field: string): number => {
+      const value = edge[field];
+
+      return isNumber(value) ? value : refuse("geometry", `${at}: its ${field} must be a number`);
+    };
+
+    // SAFETY: `pt` refuses a value that is not a list of two finite numbers.
+    const point = (field: string): Point => pt(edge[field] as PointInput);
+
+    const points = (field: string): Point[] => {
+      const value = edge[field];
+
+      return Array.isArray(value)
+        ? value.map(pt)
+        : refuse("geometry", `${at}: its ${field} must be a list of points`);
+    };
+
+    const numbers = (field: string): number[] => {
+      const value = edge[field];
+
+      if (!Array.isArray(value) || !value.every(isNumber))
+        return refuse("geometry", `${at}: its ${field} must be a list of numbers`);
+
+      return [...value];
+    };
+
+    switch (edge.kind) {
+      case "line":
+        return { kind: "line", from: point("from"), to: point("to") };
+      case "arc": {
+        const clockwise = edge.clockwise;
+
+        if (clockwise !== undefined && !isBoolean(clockwise))
+          refuse("geometry", `${at}: clockwise must be true or false`);
+
+        return {
+          kind: "arc",
+          center: point("center"),
+          radius: number("radius"),
+          startAngle: number("startAngle"),
+          endAngle: number("endAngle"),
+          ...(clockwise === true && { clockwise }),
+        };
+      }
+
+      case "spline":
+        return {
+          kind: "spline",
+          degree: number("degree"),
+          knots: numbers("knots"),
+          controlPoints: points("controlPoints"),
+          ...(edge.weights !== undefined && { weights: numbers("weights") }),
+        };
+      default:
+        return refuse("geometry", `${at}: its kind must be "line", "arc" or "spline"`);
+    }
+  });
 }
 
 /** Copy a placed point so changing the caller's array cannot move the text. */

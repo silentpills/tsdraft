@@ -79,6 +79,7 @@ import { lintStandard } from "./standard/lint.ts";
 import {
   arrayProblem,
   filled,
+  isFinitePair,
   isSound,
   KEYED,
   PLAIN_OBJECT,
@@ -219,6 +220,9 @@ import {
   textStyleProblem,
   textWarning,
   undefinedAttributeProblem,
+  undefinedAttributePlacementProblem,
+  ATTRIBUTE_PLACEMENT_FIELDS,
+  ATTRIBUTE_PLACEMENT_TYPE,
   undefinedBlockProblem,
   undefinedDimensionStyleProblem,
   undefinedDimensionTextStyleProblem,
@@ -238,6 +242,8 @@ import {
   xrefPathProblem,
   xrefTwinProblem,
   HATCH_LOOP_POINTS,
+  HATCH_STYLE_MOST,
+  HATCH_STYLE_WORK,
   HATCH_NO_LOOPS,
   textMaskProblem,
   PARAGRAPH_MASK_COLUMNS,
@@ -261,8 +267,12 @@ import {
   linkRectMalformed,
 } from "./rules.ts";
 import { pointStyleProblems } from "./points.ts";
+import { DATE_FORM, dateProblem } from "./dates.ts";
 import {
+  drawnLoops,
+  edgeLoopProblems,
   hatchSpread,
+  isEdgeLoop,
   lineSizes,
   loopBulged,
   loopsBox,
@@ -1035,6 +1045,13 @@ export function lintWithin(drawing: Drawing, options: LintOptions, most: number)
       message: "imageFrame must be true or false",
       item: "imageFrame",
     });
+  }
+
+  const date: unknown = drawing.date;
+
+  if (date !== undefined && (r12 || dateProblem(drawing))) {
+    const message = r12 ? `date: ${R12_ONLY.date}` : `${DATE_FORM}, not ${shown(date)}`;
+    out.push({ rule: "format", severity: "error", message, item: "date" });
   }
 
   const pointStyle: unknown = drawing.pointStyle;
@@ -2990,7 +3007,7 @@ export function lintWithin(drawing: Drawing, options: LintOptions, most: number)
                     ? [
                         entity.loops,
                         ...loops.flatMap((loop) =>
-                          isRecord(loop) ? [loop.points, loop.bulges] : [],
+                          isRecord(loop) ? [loop.points, loop.bulges, ...edgeLists(loop)] : [],
                         ),
                       ]
                     : [entity.points, entity.bulges, entity.widths];
@@ -3155,15 +3172,74 @@ export function lintWithin(drawing: Drawing, options: LintOptions, most: number)
 
         if (cost > 0 && !spend(cost, here)) return;
         const values = known.entries;
+        const placing: unknown = entity.attributePlacement;
+        let placements: readonly (readonly [string, unknown])[] = [];
+
+        if (placing !== undefined) {
+          if (!isObjectOrArray(placing) || Array.isArray(placing)) {
+            add("undefined-attribute", "error", ATTRIBUTE_PLACEMENT_TYPE);
+
+            return;
+          }
+
+          placements = Object.entries(placing);
+          // Read again for each insert that shares it, past the first `FREE`, and a long tag.
+          let paid = Math.max(0, placements.length - FREE);
+
+          for (const [tag] of placements) paid += long1(tag);
+
+          if (paid > 0 && !spend(paid, here)) return;
+        }
 
         if (xref) {
-          if (values.length > 0) add("undefined-attribute", "error", XREF_ATTRIBUTES);
+          if (values.length > 0 || placements.length > 0)
+            add("undefined-attribute", "error", XREF_ATTRIBUTES);
 
           return;
         }
 
         const read = placed ? placingOf(placed) : undefined;
         const tags = read?.tags ?? new Set<string>();
+
+        for (const [tag, given] of placements) {
+          if (placed && !tags.has(tag) && !unreadDefinitions.has(placed)) {
+            add(
+              "undefined-attribute",
+              "error",
+              undefinedAttributePlacementProblem(tag, placed.name),
+            );
+            continue;
+          }
+
+          const about = `the placement of attribute ${shown(tag)}`;
+
+          if (!isRecord(given)) {
+            add("geometry", "error", `${about}: ${ATTRIBUTE_PLACEMENT_FIELDS}`);
+            continue;
+          }
+
+          const { at, layer } = given;
+          let other = false;
+
+          // At most three keys are read: one that is neither field ends the look.
+          for (const key in given) if ((other = key !== "at" && key !== "layer")) break;
+
+          if (other || (at === undefined && layer === undefined)) {
+            add("geometry", "error", `${about}: ${ATTRIBUTE_PLACEMENT_FIELDS}`);
+            continue;
+          }
+
+          // A point too far out is reported with the attribute the insert makes there.
+          if (at !== undefined && !isFinitePair(at)) {
+            add("geometry", "error", `${about}: its point must be two finite numbers, [x, y]`);
+          }
+
+          if (layer !== undefined) {
+            const absent = isString(layer) ? undefinedLayer(layer) : "a layer is named by a string";
+
+            if (absent) add("undefined-layer", "error", `${about}: ${absent}`);
+          }
+        }
 
         // What the insert makes of each attribute, once the insert itself is sound.
         if (placed && walked.get(placed)!.based && problems.length === 0) {
@@ -4198,6 +4274,25 @@ function costsBoxes(e: EntityFields): boolean {
   );
 }
 
+/**
+ * The lists a hatch loop's edges hold that `lint` reads again for each hatch that shares them: the
+ * list of edges, and each spline's knots, control points and weights. The edges are read to their
+ * first empty slot, which the check of their shape refuses.
+ */
+function edgeLists(loop: { readonly edges?: unknown }): unknown[] {
+  const edges = loop.edges;
+
+  if (!Array.isArray(edges)) return [];
+  const out: unknown[] = [edges];
+
+  for (const edge of filled(edges)) {
+    if (isRecord(edge) && edge.kind === "spline")
+      out.push(edge.knots, edge.controlPoints, edge.weights);
+  }
+
+  return out;
+}
+
 function geometryProblems(e: Entity): string[] {
   const out: string[] = [];
 
@@ -4251,6 +4346,14 @@ function geometryProblems(e: Entity): string[] {
       break;
     case "point":
       finite("its point", ...e.at);
+
+      if (e.elevation !== undefined) {
+        const problem = Number.isFinite(e.elevation)
+          ? magnitudeProblem(e.elevation)
+          : "This value must be finite";
+
+        if (problem) out.push(`its elevation: ${problem}`);
+      }
 
       if (
         e.rotation !== undefined &&
@@ -4357,6 +4460,12 @@ function geometryProblems(e: Entity): string[] {
           out.push(`loop ${k}: ${problem}`);
         };
 
+        if (isEdgeLoop(loop)) {
+          for (const problem of edgeLoopProblems(loop)) say(problem);
+
+          return;
+        }
+
         const n = loop.points.length;
 
         if (!loop.points.every((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]))) {
@@ -4380,6 +4489,16 @@ function geometryProblems(e: Entity): string[] {
 
         if (n < 2 || (n === 2 && !loopBulged(loop))) say(HATCH_LOOP_POINTS);
       });
+
+      // A style that leaves islands out tests where each loop lies against the others' sides.
+      if ((e.style === "outer" || e.style === "ignore") && found.size === 0) {
+        let sides = 0;
+
+        for (const loop of drawnLoops(e.loops)) sides += loop.points.length;
+
+        if (e.loops.length * sides > HATCH_STYLE_MOST) out.push(HATCH_STYLE_WORK);
+      }
+
       break;
     }
 

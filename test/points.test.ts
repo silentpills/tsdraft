@@ -5,12 +5,16 @@ import {
   lint,
   pointStyleOf,
   readDXF,
+  toDWG,
   toDXF,
   toSVG,
   type Drawing,
   type PointStyle,
 } from "../src/index.ts";
 import { extents } from "../src/extents.ts";
+import { readDWGBytes } from "../src/read/dwg/reader.ts";
+import { Records } from "../src/write/dwg/edit-records.ts";
+import { isString } from "../src/guards.ts";
 import { dataOf, wrong } from "./values.ts";
 import { readProblems } from "./read-agreement.ts";
 
@@ -52,6 +56,56 @@ test("toDXF writes a point and the point style as the leading CAD app saves them
   assert.equal(header(dxf, "$PDMODE"), "35");
   assert.equal(header(dxf, "$PDSIZE"), "-10");
   assert.equal(header(toDXF(createDrawing().build()), "$PDMODE"), undefined);
+});
+
+test("a point's elevation is the Z of its location in DXF and DWG, and no part of its picture", () => {
+  const d = createDrawing();
+  d.point([3, 4], { elevation: 102.375 });
+  d.point([5, 6], { elevation: 0 });
+  const built = d.build();
+  assert.deepEqual(built.entities, [
+    { kind: "point", layer: "0", at: [3, 4], elevation: 102.375 },
+    { kind: "point", layer: "0", at: [5, 6] },
+  ]);
+  assert.deepEqual(lint(built), []);
+  const dxf = toDXF(built);
+  assert.deepEqual(recordFields(dxf, "POINT", "AcDbPoint"), ["10=3", "20=4", "30=102.375"]);
+  assert.deepEqual(recordFields(dxf, "POINT", "AcDbPoint", 1), ["10=5", "20=6", "30=0"]);
+
+  const { document } = readDWGBytes(toDWG(built));
+  const r = new Records(document);
+
+  const zs = [...Array(document.count).keys()].flatMap((i) => {
+    if (r.kind(i) !== "POINT") return [];
+    const decoded = r.decoded(i);
+
+    if (isString(decoded)) assert.fail(decoded);
+
+    return [decoded.rec["at"]];
+  });
+
+  assert.deepEqual(zs, [
+    [3, 4, 102.375],
+    [5, 6, 0],
+  ]);
+
+  // The plan draws and boxes the point where it is in X and Y.
+  const flat = createDrawing().point([3, 4]).point([5, 6]).build();
+  assert.equal(toSVG(built), toSVG(flat));
+  assert.deepEqual(extents(built.entities), extents(flat.entities));
+
+  assert.throws(() => createDrawing().point([0, 0], { elevation: Number.NaN }), /elevation/);
+  assert.throws(
+    () => createDrawing().point([0, 0], { elevation: 1e100 }),
+    /elevation: This value must be under 1e100/,
+  );
+  assert.deepEqual(
+    lint({
+      ...built,
+      entities: [{ kind: "point", layer: "0", at: [0, 0], elevation: Infinity }],
+    }).map((p) => p.message),
+    ["point #0: its elevation: This value must be finite"],
+  );
 });
 
 test("pointStyleOf reads PDMODE and PDSIZE as the leading CAD app plots them", () => {

@@ -3,7 +3,7 @@
 //
 // The leading CAD app fills a hatch whose loops are all polylines and whose island style is normal
 // by the parity of the loops around a point, whichever way each runs and in whatever order: so
-// tsdraft writes every hatch that way. It holds a wipeout as a picture of one pixel, square, its
+// tsdraft writes every hatch that way, unless its style says to leave out the loops deeper in. It holds a wipeout as a picture of one pixel, square, its
 // lower-left corner the polygon's least X and Y and its side the larger of the polygon's width and
 // height, clipped by the polygon in that pixel's axes, y down from its top. It plots a text's mask
 // as the text's box grown by the mask's factor less one times its height, each side.
@@ -13,9 +13,13 @@ import type {
   Entity,
   GradientName,
   Hatch,
+  HatchEdge,
+  HatchEdgeLoop,
   HatchGradient,
   HatchLoop,
   HatchPattern,
+  HatchPolylineLoop,
+  HatchStyle,
   PatternLine,
   Point,
   Polyline,
@@ -23,40 +27,582 @@ import type {
   TextMask,
 } from "./drawing.ts";
 import { placedLines, userLines, type PlacedLine } from "./patterns.ts";
-import { fifteenDigits, written } from "./format.ts";
+import { fifteenDigits, sixteenDigits, written } from "./format.ts";
+import { SPLINE_DEGREE_MOST, splinePoint, splinePolyline } from "./curves.ts";
 import { keyHandle } from "./handles.ts";
 import { layerKey } from "./layers.ts";
 import { placer, type ParagraphLayout, type ParagraphToMeasure } from "./paragraphs.ts";
-import { direction, polylineSides, sideArc, type PolylineSide } from "./polylines.ts";
+import { arcPoint, direction, polylineSides, sideArc, type PolylineSide } from "./polylines.ts";
 import {
+  controlSplineProblems,
+  HATCH_EDGE_ANGLES,
+  HATCH_EDGE_LOOP_AREA,
+  HATCH_EDGE_SWEEP,
+  HATCH_EDGES_MEET,
   HATCH_LINES,
+  HATCH_NO_EDGES,
+  magnitudeProblem,
+  SPLINE_ITEMS,
   PATTERN_ITEMS,
   PATTERN_REACH,
   patternDensityProblem,
   rgbOf,
+  sizeProblem,
 } from "./rules.ts";
-import { filled } from "./shape.ts";
+import { filled, isFinitePair } from "./shape.ts";
 import { isNumber, isRecord, isString } from "./guards.ts";
 
 /**
- * A hatch's loops that can be drawn: each an object up to the list's first empty slot. One of
- * another shape, which `lint` refuses, draws nothing.
+ * A hatch's loops as the closed polylines they are drawn as: each an object up to the list's first
+ * empty slot, a loop of edges as `loopPolyline` gives it. One of another shape, or a loop of edges
+ * that cannot be drawn, which `lint` refuses, draws nothing.
  */
-export function drawnLoops(loops: readonly HatchLoop[] | undefined): HatchLoop[] {
-  const out: HatchLoop[] = [];
+export function drawnLoops(loops: readonly HatchLoop[] | undefined): HatchPolylineLoop[] {
+  const out: HatchPolylineLoop[] = [];
 
   for (const loop of filled(loops)) {
-    if (isLoop(loop)) out.push(loop);
+    if (!isLoop(loop)) continue;
+    const drawn = loopPolyline(loop);
+
+    if (drawn) out.push(drawn);
   }
 
   return out;
 }
 
+/** Each island style, in the order of DXF group 75: 0 normal, 1 outer, 2 ignore. */
+export const HATCH_STYLES: readonly HatchStyle[] = ["normal", "outer", "ignore"];
+
+/** A hatch's island style as DXF group 75 and the DWG hold it: 0 normal, 1 outer, 2 ignore. */
+export function hatchStyleCode(style: HatchStyle | undefined): number {
+  return Math.max(0, HATCH_STYLES.indexOf(style ?? "normal"));
+}
+
+/** The loops of a hatch a style fills to the parity of, by how many other loops each is inside. */
+const STYLE_DEPTH: Readonly<Record<HatchStyle, number>> = {
+  normal: Infinity,
+  outer: 1,
+  ignore: 0,
+};
+
+/** The deepest a loop a hatch's style fills by lies: unbounded for `normal`. */
+const deepestOf = (hatch: { readonly style?: unknown }): number => {
+  const style = hatch.style;
+
+  return style === "outer" || style === "ignore" ? STYLE_DEPTH[style] : Infinity;
+};
+
+/** The flags of a loop inside no other, external, and of one inside one other, outermost. */
+const LOOP_FLAGS: readonly number[] = [1, 16];
+
+/** What each list of loops `loopDepths` has worked out: the loops are never changed. */
+const depthsOf = new WeakMap<readonly HatchLoop[], readonly number[]>();
+
+/**
+ * How many of a hatch's other loops each of its loops lies inside: inside one when its first point
+ * is, with an arc of either taken as chords of at most a 32nd of a turn. A loop that cannot be
+ * drawn is inside none, and is inside no other. It takes the loops times their sides, which `lint`
+ * holds to `HATCH_STYLE_MOST` for a hatch whose style needs it.
+ */
+export function loopDepths(loops: readonly HatchLoop[]): readonly number[] {
+  const known = depthsOf.get(loops);
+
+  if (known) return known;
+
+  const rings = filled(loops).map((loop) => {
+    const drawn = isLoop(loop) ? loopPolyline(loop) : undefined;
+
+    return drawn ? loopChords(drawn) : [];
+  });
+
+  const depths = rings.map((ring, i) => {
+    const at = ring[0];
+    let depth = 0;
+
+    if (at === undefined) return 0;
+
+    for (let j = 0; j < rings.length; j++) {
+      if (j !== i && rings[j]!.length > 0 && insideRing(at, rings[j]!)) depth++;
+    }
+
+    return depth;
+  });
+
+  depthsOf.set(loops, depths);
+
+  return depths;
+}
+
+/**
+ * The flags of a hatch's loop the leading CAD app counts by the hatch's style, besides a polyline's
+ * 2: for a style other than `normal`, 1, external, for a loop inside no other, and 16, outermost,
+ * for one inside one other. `ignore` fills by the external loops' parity, `outer` by those and the
+ * outermost ones. A hatch of the normal style counts every loop, and its loops have none.
+ */
+export function hatchLoopFlags(hatch: Pick<Hatch, "loops" | "style">, k: number): number {
+  if (deepestOf(hatch) === Infinity) return 0;
+
+  return LOOP_FLAGS[loopDepths(hatch.loops)[k] ?? 0] ?? 0;
+}
+
+/**
+ * The loops a hatch's island style fills by their parity: each for `normal`; for `outer` those
+ * inside one other loop at most, so the outermost area alone is filled; for `ignore` those inside
+ * none, so all inside them is, as `hatchLoopFlags` marks them. `step` pays for the test of each
+ * loop against the sides of all the others; when it says no, the loops are all filled.
+ */
+export function styledLoops(
+  hatch: { readonly loops: readonly HatchLoop[]; readonly style?: HatchStyle },
+  step: (cost: number) => boolean,
+): HatchPolylineLoop[] {
+  const deepest = deepestOf(hatch);
+  const loops = filled(hatch.loops);
+
+  if (deepest === Infinity || loops.length < 2) return drawnLoops(loops);
+  let sides = 0;
+
+  for (const loop of drawnLoops(loops)) sides += loop.points.length;
+
+  if (!step(loops.length * (1 + Math.floor(sides / 32)))) return drawnLoops(loops);
+  const depths = loopDepths(hatch.loops);
+
+  return drawnLoops(loops.filter((_, k) => (depths[k] ?? 0) <= deepest));
+}
+
+/** A loop's sides as points, each arc as chords of at most a 32nd of a turn. */
+function loopChords(loop: HatchPolylineLoop): Point[] {
+  const out: Point[] = [];
+
+  for (const side of loopSides(loop)) {
+    out.push(side.from);
+    const arc = sideArc(side.from, side.to, side.bulge);
+
+    if (!arc) continue;
+    const pieces = Math.ceil(Math.abs(arc.sweep) / (Math.PI / 16));
+
+    for (let k = 1; k < pieces; k++) out.push(arcPoint(arc, k / pieces));
+  }
+
+  return out;
+}
+
+/** True when `at` is inside the polygon `ring`, by the parity of its sides a ray to +X crosses. */
+function insideRing([x, y]: Point, ring: readonly Point[]): boolean {
+  let inside = false;
+
+  for (let k = 0, last = ring.length - 1; k < ring.length; last = k++) {
+    const [x0, y0] = ring[last]!;
+    const [x1, y1] = ring[k]!;
+
+    if (y0 > y !== y1 > y && x < x0 + ((y - y0) * (x1 - x0)) / (y1 - y0)) inside = !inside;
+  }
+
+  return inside;
+}
+
+/** True for a loop of edges, which holds `edges`; a loop without them is a polyline's points. */
+export function isEdgeLoop(loop: HatchLoop): loop is HatchEdgeLoop {
+  const fields: { readonly points?: unknown; readonly edges?: unknown } = loop;
+
+  return fields.edges !== undefined;
+}
+
 /** A loop as the closed polyline it is drawn as, which `polylineSides` and the extents read. */
-export function loopOutline(loop: HatchLoop, layer: string): Polyline {
+export function loopOutline(loop: HatchPolylineLoop, layer: string): Polyline {
   return loop.bulges === undefined
     ? { kind: "polyline", layer, points: loop.points, closed: true }
     : { kind: "polyline", layer, points: loop.points, closed: true, bulges: loop.bulges };
+}
+
+/** The pieces of each span of a spline's knots that a spline edge is drawn as. */
+export const HATCH_SPLINE_STEPS = 32;
+
+/**
+ * An edge as it is drawn, from its numbers as written: where it starts and ends, and the start and
+ * bulge of each side it is drawn as, its own end left to the next edge.
+ */
+export interface DrawnEdge {
+  readonly start: Point;
+  readonly end: Point;
+  readonly points: readonly Point[];
+  readonly bulges: readonly number[];
+}
+
+/** The fields of an edge, as a drawing made by hand may hold them. */
+interface EdgeFields {
+  readonly kind?: unknown;
+  readonly from?: unknown;
+  readonly to?: unknown;
+  readonly center?: unknown;
+  readonly radius?: unknown;
+  readonly startAngle?: unknown;
+  readonly endAngle?: unknown;
+  readonly clockwise?: unknown;
+  readonly degree?: unknown;
+  readonly knots?: unknown;
+  readonly controlPoints?: unknown;
+  readonly weights?: unknown;
+}
+
+/**
+ * The sweep of an arc edge in degrees, from its angles as written: the turn from its start to its
+ * end in its own sense, or a whole turn where the end is 360 past the start. Undefined for angles
+ * that are one once written, or 360 apart the other way, which draw nothing.
+ */
+export function arcEdgeSweep(startAngle: number, endAngle: number): number | undefined {
+  const [s, e] = [written(startAngle), written(endAngle)];
+
+  if (e - s === 360) return 360;
+  const sweep = (((e - s) % 360) + 360) % 360;
+
+  return sweep === 0 ? undefined : sweep;
+}
+
+/** An arc edge's numbers as written, or undefined for one that cannot be drawn. */
+interface ArcWritten {
+  readonly center: Point;
+  readonly radius: number;
+  readonly from: number;
+  readonly sweep: number;
+  /** 1 counterclockwise, -1 clockwise, whose angles are measured clockwise. */
+  readonly sign: 1 | -1;
+}
+
+/** An arc edge's numbers as written, or undefined for one that cannot be drawn. */
+function arcWritten(fields: EdgeFields): ArcWritten | undefined {
+  const center = fields.center;
+
+  if (
+    !isFinitePair(center) ||
+    !isFiniteNumber(fields.radius) ||
+    !isFiniteNumber(fields.startAngle) ||
+    !isFiniteNumber(fields.endAngle)
+  )
+    return undefined;
+  const r = written(fields.radius);
+  const sweep = arcEdgeSweep(fields.startAngle, fields.endAngle);
+
+  if (!(r > 0) || sweep === undefined) return undefined;
+
+  return {
+    center: [written(center[0]), written(center[1])],
+    radius: r,
+    from: written(fields.startAngle),
+    sweep,
+    sign: fields.clockwise === true ? -1 : 1,
+  };
+}
+
+/** The point of an arc edge `degrees` along it from its start angle. */
+function arcPointAt(arc: ArcWritten, degrees: number): Point {
+  // A clockwise arc's angles are measured clockwise, so the world's are their negatives.
+  const a = (arc.sign * (arc.from + degrees) * Math.PI) / 180;
+
+  return [arc.center[0] + arc.radius * Math.cos(a), arc.center[1] + arc.radius * Math.sin(a)];
+}
+
+/**
+ * Where an edge starts and ends, from its numbers as written, or undefined for one `drawnEdge`
+ * cannot draw. A spline's ends are its points at the first and last knots it runs over.
+ */
+function edgeEnds(edge: HatchEdge): readonly [Point, Point] | undefined {
+  // An edge made by hand may be of any shape, and hold any value in each field.
+  const fields: unknown = edge;
+
+  if (!isRecord(fields)) return undefined;
+
+  switch (fields.kind) {
+    case "line":
+      return isFinitePair(fields.from) && isFinitePair(fields.to)
+        ? [writtenPoint(fields.from), writtenPoint(fields.to)]
+        : undefined;
+    case "arc": {
+      const arc = arcWritten(fields);
+
+      return arc && [arcPointAt(arc, 0), arcPointAt(arc, arc.sweep)];
+    }
+
+    case "spline": {
+      const s = drawnSpline(fields);
+
+      if (s === undefined) return undefined;
+      const [u0, u1] = [s.knots[s.degree]!, s.knots[s.controlPoints.length]!];
+
+      return [
+        splinePoint(s.degree, s.knots, s.controlPoints, s.weights, u0),
+        splinePoint(s.degree, s.knots, s.controlPoints, s.weights, u1),
+      ];
+    }
+
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * An edge as it is drawn, from its numbers as written, or undefined for one that cannot be drawn,
+ * which `lint` refuses: a field of the wrong type or not finite, a radius of 0, an arc whose angles
+ * are one, or a spline that `controlSplineProblems` refuses. A spline is drawn as the points
+ * `splinePolyline` gives, `HATCH_SPLINE_STEPS` to each span of its knots, and an arc as one side,
+ * or as two halves when it turns more than half a turn, so that no side's bulge is above 1.
+ */
+export function drawnEdge(edge: HatchEdge): DrawnEdge | undefined {
+  // An edge made by hand may be of any shape, and hold any value in each field.
+  const fields: unknown = edge;
+
+  if (!isRecord(fields)) return undefined;
+
+  switch (fields.kind) {
+    case "line": {
+      const ends = edgeEnds(edge);
+
+      return ends && { start: ends[0], end: ends[1], points: [ends[0]], bulges: [0] };
+    }
+
+    case "arc": {
+      const arc = arcWritten(fields);
+
+      if (arc === undefined) return undefined;
+      const pieces = arc.sweep > 180 ? 2 : 1;
+      const turn = arc.sweep / pieces;
+      // A half turn bulges by 1 exactly, which the tangent misses by a unit in the last place.
+      const bulge = arc.sign * (turn === 180 ? 1 : Math.tan((turn / 4) * (Math.PI / 180)));
+      const points: Point[] = [];
+
+      for (let k = 0; k < pieces; k++) points.push(arcPointAt(arc, (arc.sweep * k) / pieces));
+
+      return {
+        start: points[0]!,
+        end: arcPointAt(arc, arc.sweep),
+        points,
+        bulges: points.map(() => bulge),
+      };
+    }
+
+    case "spline": {
+      const spline = drawnSpline(fields);
+
+      if (spline === undefined) return undefined;
+      const { degree, knots, controlPoints, weights } = spline;
+      const line = splinePolyline(degree, knots, controlPoints, weights, HATCH_SPLINE_STEPS);
+      const points = line.slice(0, -1);
+
+      return { start: line[0]!, end: line.at(-1)!, points, bulges: points.map(() => 0) };
+    }
+
+    default:
+      return undefined;
+  }
+}
+
+/** A spline edge's numbers as written, or undefined for one that cannot be drawn. */
+function drawnSpline(fields: EdgeFields):
+  | {
+      readonly degree: number;
+      readonly knots: readonly number[];
+      readonly controlPoints: readonly Point[];
+      readonly weights: readonly number[] | undefined;
+    }
+  | undefined {
+  const { knots: k, controlPoints: c, weights: w } = fields;
+  const degree = fields.degree;
+
+  if (
+    !isNumber(degree) ||
+    !Number.isInteger(degree) ||
+    degree < 1 ||
+    degree > SPLINE_DEGREE_MOST ||
+    !Array.isArray(k) ||
+    !Array.isArray(c) ||
+    (w !== undefined && !Array.isArray(w)) ||
+    k.length > SPLINE_ITEMS ||
+    c.length <= degree ||
+    k.length !== c.length + degree + 1 ||
+    (Array.isArray(w) && w.length !== c.length)
+  )
+    return undefined;
+
+  const knots: number[] = [];
+
+  for (let i = 0; i < k.length; i++) {
+    const knot: unknown = k[i];
+
+    if (!isFiniteNumber(knot)) return undefined;
+    // As the writers print a knot, with 16 digits.
+    const held = Number(sixteenDigits(knot));
+
+    if (i > 0 && held < knots[i - 1]!) return undefined;
+    knots.push(held);
+  }
+
+  if (!(knots[degree]! < knots[c.length]!)) return undefined;
+  const controlPoints: Point[] = [];
+
+  for (let i = 0; i < c.length; i++) {
+    const p: unknown = c[i];
+
+    if (!isFinitePair(p)) return undefined;
+    controlPoints.push([written(p[0]), written(p[1])]);
+  }
+
+  let weights: number[] | undefined;
+
+  if (Array.isArray(w)) {
+    weights = [];
+
+    for (let i = 0; i < w.length; i++) {
+      const weight: unknown = w[i];
+
+      if (!isFiniteNumber(weight) || !(written(weight) > 0)) return undefined;
+      weights.push(written(weight));
+    }
+  }
+
+  return { degree, knots, controlPoints, weights };
+}
+
+/**
+ * What is wrong with a loop of edges, judged as written: the problems of its first edge that has
+ * any, each with the edge's index, or else its ends that do not meet and an outline of no area.
+ * Two ends meet when, worked out from the numbers as written, they are no more than 0.000001 apart
+ * in X and in Y, the last place the writers write.
+ */
+export function edgeLoopProblems(loop: HatchEdgeLoop): string[] {
+  const edges = loop.edges;
+
+  if (edges.length === 0) return [HATCH_NO_EDGES];
+
+  for (let k = 0; k < edges.length; k++) {
+    const problems = edgeProblems(edges[k]!);
+
+    if (problems.length > 0) return problems.map((problem) => `edge ${k}: ${problem}`);
+  }
+
+  const ends: (readonly [Point, Point])[] = [];
+  // The sides the loop is drawn as, and whether one is an arc, without drawing a spline's.
+  let sides = 0;
+  let arced = false;
+
+  for (const edge of edges) {
+    const found = edgeEnds(edge);
+
+    // An edge the checks above pass is drawn, but for a field of a shape `lint` refuses first.
+    if (found === undefined) return [HATCH_EDGE_LOOP_AREA];
+    ends.push(found);
+    // Lines draw a side each, and an arc or a spline more than one or a bulge.
+    sides += edge.kind === "line" ? 1 : 2;
+    arced ||= edge.kind !== "line";
+  }
+
+  const meets = (a: Point, b: Point) =>
+    Math.abs(written(a[0]) - written(b[0])) < MEET &&
+    Math.abs(written(a[1]) - written(b[1])) < MEET;
+
+  for (let k = 0; k < ends.length; k++) {
+    const next = (k + 1) % ends.length;
+
+    if (!meets(ends[k]![1], ends[next]![0]))
+      return [`edge ${k} ${HATCH_EDGES_MEET.replace("NEXT", String(next))}`];
+  }
+
+  // A loop whose edges meet and that holds an arc or a spline holds a whole circle, an arc and
+  // another edge, or a spline of many sides: only lines alone can close around no area.
+  if (sides < 3 && !arced) return [HATCH_EDGE_LOOP_AREA];
+
+  return [];
+}
+
+/** Half a step past 0.000001, so that two ends a step apart as written meet, and two steps do not. */
+const MEET = 1.5e-6;
+
+/** What is wrong with an edge's numbers, one problem of each kind it has. */
+function edgeProblems(edge: HatchEdge): string[] {
+  const finite = (what: string, values: readonly number[]): string | undefined => {
+    if (!values.every(Number.isFinite)) return `its ${what} must be finite numbers`;
+    const large = values.map(magnitudeProblem).find((p) => p !== undefined);
+
+    return large && `its ${what}: ${large}`;
+  };
+
+  switch (edge.kind) {
+    case "line": {
+      const problem = finite("points", [...edge.from, ...edge.to]);
+
+      return problem ? [problem] : [];
+    }
+
+    case "arc": {
+      const out: string[] = [];
+      const center = finite("center", edge.center);
+
+      if (center) out.push(center);
+
+      const radius = Number.isFinite(edge.radius)
+        ? sizeProblem(edge.radius)
+        : "This value must be finite";
+
+      if (radius) out.push(`its radius: ${radius}`);
+      const angles = [edge.startAngle, edge.endAngle];
+
+      if (!angles.every((a) => Number.isFinite(a) && a >= 0 && a <= 360))
+        out.push(HATCH_EDGE_ANGLES);
+      else if (arcEdgeSweep(edge.startAngle, edge.endAngle) === undefined)
+        out.push(HATCH_EDGE_SWEEP);
+
+      return out;
+    }
+
+    case "spline":
+      return controlSplineProblems(edge);
+
+    default:
+      return [`its kind must be "line", "arc" or "spline"`];
+  }
+}
+
+/** Each loop of edges as the closed polyline it is drawn as, or null where it cannot be drawn. */
+const edgeOutlines = new WeakMap<object, HatchPolylineLoop | null>();
+
+/**
+ * A loop as the closed polyline it is drawn as: a polyline's points as they are, and a loop of
+ * edges as the sides of each edge in turn, from its numbers as written, worked out once for each
+ * loop. Undefined for a loop of edges with no edge or with one `drawnEdge` cannot draw, which
+ * `lint` refuses. Its edges are taken to run end to end, as `lint` holds them to.
+ */
+export function loopPolyline(loop: HatchLoop): HatchPolylineLoop | undefined {
+  if (!isEdgeLoop(loop)) return loop;
+  const known = edgeOutlines.get(loop);
+
+  if (known !== undefined) return known ?? undefined;
+  const edges: unknown = loop.edges;
+  let made: HatchPolylineLoop | null = null;
+
+  if (Array.isArray(edges) && edges.length > 0) {
+    const points: Point[] = [];
+    const bulges: number[] = [];
+    let bulged = false;
+    let k = 0;
+
+    for (; k < edges.length; k++) {
+      // SAFETY: `drawnEdge` reads an edge of any shape.
+      const drawn = drawnEdge(edges[k] as HatchEdge);
+
+      if (drawn === undefined) break;
+
+      // One at a time, since a spline's sides can be more than a call takes arguments.
+      for (let i = 0; i < drawn.points.length; i++) {
+        points.push(drawn.points[i]!);
+        bulges.push(drawn.bulges[i]!);
+        bulged ||= drawn.bulges[i] !== 0;
+      }
+    }
+
+    if (k === edges.length) made = bulged ? { points, bulges } : { points };
+  }
+
+  edgeOutlines.set(loop, made);
+
+  return made ?? undefined;
 }
 
 /** What a hatch's pattern draws, as a file holds it. */
@@ -162,12 +708,17 @@ export type LoopsBox = readonly [number, number, number, number];
  * A box that holds what a hatch's loops close around, its arcs too, from their numbers as given:
  * the box of each side grown by the height of its arc, `|bulge|` times half its chord, which holds
  * the arc whatever its sweep. Undefined for a loop with a point or a bulge that is not a finite
- * number, which `lint` refuses, and for no point at all.
+ * number and for a loop of edges that cannot be drawn, which `lint` refuses, and for no point at
+ * all.
  */
 export function loopsBox(loops: readonly HatchLoop[] | undefined): LoopsBox | undefined {
   let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
 
-  for (const loop of drawnLoops(loops)) {
+  for (const given of filled(loops)) {
+    if (!isLoop(given)) continue;
+    const loop = loopPolyline(given);
+
+    if (loop === undefined) return undefined;
     const points = filled(loop.points);
     const bulges: unknown = loop.bulges;
     const n = points.length;
@@ -772,12 +1323,12 @@ export function gradientPicture(
 export const writtenPoint = ([x, y]: Point): Point => [written(x), written(y)];
 
 /** The sides of a hatch's loop, as a closed polyline's. */
-export function loopSides(loop: HatchLoop): PolylineSide[] {
+export function loopSides(loop: HatchPolylineLoop): PolylineSide[] {
   return polylineSides(loopOutline(loop, ""));
 }
 
 /** True when a loop has a side with a bulge as written. */
-export function loopBulged(loop: HatchLoop): boolean {
+export function loopBulged(loop: HatchPolylineLoop): boolean {
   const bulges: unknown = loop.bulges;
 
   if (!Array.isArray(bulges)) return false;

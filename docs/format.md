@@ -31,6 +31,7 @@ layouts.
 | ----------- | ------------------------------------------------------------------- |
 | `format: 0` | Required shape of the `Drawing` data, even for hand-written objects |
 | `dxf`       | DXF version for output                                              |
+| `date`      | Optional day as YYYY-MM-DD the file states as created and updated   |
 
 `lint` checks plain data without throwing. Like [`fromJSON`](#fromjson), it identifies invalid
 values by path. `toDXF` refuses invalid data.
@@ -59,12 +60,12 @@ dimensions. ByLayer is the implicit default.
 
 See [Blocks](blocks.md) and [Xrefs](xrefs.md) for placement and inheritance.
 
-| Record               | Fields                                                                                       |
-| -------------------- | -------------------------------------------------------------------------------------------- |
-| `blocks` entry       | `name` and `entities`. Nondefault `base` point and `attributes` when present.                |
-| Attribute definition | `tag`, `value`, `layer` and text fields. `prompt` appears if different from the tag.         |
-| `xrefs` entry        | `name` and `path`. An attachment can also set `attach`.                                      |
-| `"insert"` entity    | `layer`, `block` and `at`. Optional `scale` as `[x, y]`, `rotation` and `attributes` by tag. |
+| Record               | Fields                                                                                                                                            |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `blocks` entry       | `name` and `entities`. Nondefault `base` point and `attributes`, and `unitless: true`, when present.                                              |
+| Attribute definition | `tag`, `value`, `layer` and text fields. `prompt` appears if different from the tag.                                                              |
+| `xrefs` entry        | `name` and `path`. An attachment can also set `attach`.                                                                                           |
+| `"insert"` entity    | `layer`, `block` and `at`. Optional `scale` as `[x, y]`, `rotation`, `attributes` by tag and `attributePlacement` by tag, each `{ at?, layer? }`. |
 
 An insert names a block or xref in `block`. Look in `drawing.entities`, a block or a sheet.
 Inserts have no linetype or lineweight of their own.
@@ -161,8 +162,11 @@ all image frames. When present, the drawing's `underlayFrame` is `false` or `"sc
 ### Hatches, wipeouts and masks
 
 A `"hatch"` has `layer`, `loops` and any `linetype` and `lineweight`. Each loop contains
-`{ points }` with one entry in `bulges` per side if it has arcs. A nonsolid hatch adds `pattern`
-or `gradient`.
+`{ points }` with one entry in `bulges` per side if it has arcs. A loop may hold `{ edges }`
+instead, as [Loops of edges](fills.md#loops-of-edges) lists them.
+
+A nonsolid hatch adds `pattern` or `gradient`. A hatch whose island style is not normal adds
+`style`, `"outer"` or `"ignore"`.
 
 | Choice             | Representation                                                                                                                 |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -181,12 +185,12 @@ wipeouts and masks](fills.md).
 These entities carry `layer` and can have `linetype` and `lineweight`. See
 [Ellipses and splines](curves.md) and [Points](points.md).
 
-| Kind                      | Geometry                                                                         |
-| ------------------------- | -------------------------------------------------------------------------------- |
-| `"ellipse"`               | `center`, `majorAxis`, `ratio`. An arc adds `startParameter` and `endParameter`. |
-| `"spline"` through points | `fitPoints` with optional `startTangent`, `endTangent` and `closed`              |
-| `"spline"` by controls    | `controlPoints`, `degree` and `knots`, with optional `weights` and `closed`      |
-| `"point"`                 | `at` and optional `rotation`. The drawing's `pointStyle` applies to all points.  |
+| Kind                      | Geometry                                                                                        |
+| ------------------------- | ----------------------------------------------------------------------------------------------- |
+| `"ellipse"`               | `center`, `majorAxis`, `ratio`. An arc adds `startParameter` and `endParameter`.                |
+| `"spline"` through points | `fitPoints` with optional `startTangent`, `endTangent` and `closed`                             |
+| `"spline"` by controls    | `controlPoints`, `degree` and `knots`, with optional `weights` and `closed`                     |
+| `"point"`                 | `at` and optional `rotation` and `elevation`. The drawing's `pointStyle` applies to all points. |
 
 ## Ids
 

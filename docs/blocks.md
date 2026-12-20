@@ -30,6 +30,8 @@ Use `d.block(name, options, draw)` to define a block once, outside other blocks.
 adds entities to the block in its own coordinates.
 
 - Set `options.base` to the point that should land at the insertion point. It defaults to `[0, 0]`.
+- Set `options.unitless: true` for a symbol drawn at its plotted size. Its BLOCK_RECORD then
+  states no units, and CAD inserts it at the scale given.
 - Draw entities and insert previously defined blocks inside `draw`. Keep dimensions, leaders and
   tables in model space or on a layout.
 - The current layer starts at `0`. Use `layer()` to assign other layers as usual.
@@ -121,15 +123,39 @@ digits. Omit `placed` for a definition.
 
 `d.insert(block, at, options)` places a block with its base point at `at`, on the current layer.
 
-| Option       | Meaning                                                                     |
-| ------------ | --------------------------------------------------------------------------- |
-| `scale`      | One factor for both axes, or `[x, y]`. A negative factor mirrors the block. |
-| `rotation`   | Degrees counterclockwise around `at`                                        |
-| `id`         | Name of this insert                                                         |
-| `attributes` | Tag and value overrides                                                     |
+| Option               | Meaning                                                                     |
+| -------------------- | --------------------------------------------------------------------------- |
+| `scale`              | One factor for both axes, or `[x, y]`. A negative factor mirrors the block. |
+| `rotation`           | Degrees counterclockwise around `at`                                        |
+| `id`                 | Name of this insert                                                         |
+| `attributes`         | Tag and value overrides                                                     |
+| `attributePlacement` | An attribute's own point and layer, by tag                                  |
 
 To reverse an existing door's hand or swing, [`e.mirror`](editing.md#mirror) gives it a negative X
 scale while keeping its handle, attributes and dynamic block state.
+
+### Place an attribute of an insert
+
+Each attribute lands where its definition sits in the block, on the definition's layer.
+`attributePlacement` moves one by its tag to `at`, in the insert's space, and onto `layer`, a
+layer of the drawing. Give either or both.
+
+```ts
+d.insert("TITLE-BLOCK", [0, 0], {
+  attributes: { SHEET: "19", NAME: "RECORD OF SURVEY" },
+  attributePlacement: {
+    SHEET: { at: [33.25, 1.5], layer: "G-ANNO-TTLB" },
+    NAME: { layer: "G-ANNO-TTLB" },
+  },
+});
+```
+
+- `at` is the point the attribute is justified to: a left-justified one's start, or a justified
+  one's alignment point. For paragraph text, it is the corner.
+- The other point comes from the font, and the insert still gives the height and angle.
+- Under a mirrored insert, the point given is where the attribute's mirrored text lands.
+- The builder and `lint` refuse a tag the block lacks and a layer the drawing lacks. They also
+  refuse other fields, and any placement on an xref.
 
 ### Check a stretched label
 

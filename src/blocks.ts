@@ -2,6 +2,7 @@
 // attribute of an insert is, and a walk over everything a drawing draws through its inserts.
 import { alphaOf, entityTransparencyProblem } from "./transparency.ts";
 import type {
+  AttributePlacement,
   AttributeDefinition,
   Block,
   Drawing,
@@ -29,8 +30,8 @@ import {
   XREF_DEPTH,
   XREF_LOOKS,
 } from "./rules.ts";
-import { filled } from "./shape.ts";
-import { isKeyed, isNumber, isObjectOrArray, isString } from "./guards.ts";
+import { filled, isFinitePair } from "./shape.ts";
+import { isKeyed, isNumber, isObjectOrArray, isRecord, isString } from "./guards.ts";
 
 /** A map of the plane: `x' = a x + c y + e` and `y' = b x + d y + f`. */
 export type Matrix = readonly [a: number, b: number, c: number, d: number, e: number, f: number];
@@ -200,9 +201,9 @@ export interface PlacedAttribute {
   readonly tag: string;
   readonly value: string;
   /**
-   * The layer the attribute is stored on, which is its definition's. The leading CAD app's INSERT
-   * leaves an attribute on layer `"0"` when its definition is there, and draws it as the insert's
-   * layer draws.
+   * The layer the attribute is stored on: the one the insert's `attributePlacement` gives, or else
+   * its definition's. The leading CAD app's INSERT leaves an attribute on layer `"0"` when its
+   * definition is there, and draws it as the insert's layer draws.
    */
   readonly layer: string;
   /**
@@ -249,6 +250,30 @@ export interface PlacedAttributeParagraph {
  *
  * @param style - The definition's text style, unless it is `Standard`.
  */
+/**
+ * The placement an insert gives the attribute of `definition`'s tag in its `attributePlacement`,
+ * reading only the fields that place it: a point of two finite numbers and a layer's name. A field
+ * of another shape, which `lint` refuses, is taken as not given, and so is all of it but an object.
+ */
+export function attributePlaced(
+  insert: Insert,
+  definition: AttributeDefinition,
+): AttributePlacement | undefined {
+  // An insert made by hand may hold a value of any type here.
+  const placements: unknown = insert.attributePlacement;
+
+  if (!isRecord(placements) || !Object.hasOwn(placements, definition.tag)) return undefined;
+  const given: unknown = placements[definition.tag];
+
+  if (!isRecord(given)) return undefined;
+  const { at, layer } = given;
+  const point = isFinitePair(at) ? ([at[0], at[1]] satisfies Point) : undefined;
+
+  if (point === undefined && !isString(layer)) return undefined;
+
+  return { ...(point && { at: point }), ...(isString(layer) && { layer }) };
+}
+
 export function placeAttribute(
   definition: AttributeDefinition,
   style: TextStyle | undefined,
@@ -275,12 +300,20 @@ export function placeAttribute(
     ? [-matrix[0], matrix[1], -matrix[2], matrix[3], -matrix[4], matrix[5]]
     : matrix;
 
-  const at: Point = [a * x + c * y + e, b * x + d * y + f];
+  // A point the insert gives is where it lies in the insert's space, which a mirrored insert's
+  // attribute holds with X the other way.
+  const own = attributePlaced(insert, definition);
+  const moved = own?.at && ([written(own.at[0]), written(own.at[1])] satisfies Point);
+
+  const at: Point = moved
+    ? [mirrored ? -moved[0] : moved[0], moved[1]]
+    : [a * x + c * y + e, b * x + d * y + f];
+
   // A definition of paragraph text holds a text of no width factor or slant of its own: its
   // paragraph is drawn in its style's.
-  const own = definition.kind === "paragraph" ? undefined : style;
-  const widthFactor = written(own?.widthFactor ?? 1);
-  const obliqueAngle = written(own?.obliqueAngle ?? 0);
+  const lettered = definition.kind === "paragraph" ? undefined : style;
+  const widthFactor = written(lettered?.widthFactor ?? 1);
+  const obliqueAngle = written(lettered?.obliqueAngle ?? 0);
   const height = written(definition.height);
   const turn = (written(definition.rotation) * Math.PI) / 180;
   const slant = Math.tan((obliqueAngle * Math.PI) / 180);
@@ -300,7 +333,7 @@ export function placeAttribute(
   const placed = {
     tag: definition.tag,
     value,
-    layer: definition.layer,
+    layer: own?.layer ?? definition.layer,
     at,
     mirrored,
     definition,
@@ -363,6 +396,7 @@ export function attributeParagraph(placed: PlacedAttribute): Paragraph | undefin
   const paragraph = {
     kind: "paragraph",
     ...(own("layer") && { layer: from.layer }),
+    ...(placed.layer !== from.layer && { layer: placed.layer }),
     ...(own("style") && { style: from.style }),
     // A width the definition holds keeps its place, and the placed one's value.
     ...(own("width") && width !== undefined && { width }),
@@ -485,12 +519,16 @@ const DRAWN_FIELDS = [
 /**
  * An attribute definition as the text an insert draws for it, in the block's coordinates. It
  * reads the fields a text has, so each placement costs the same whatever else the definition
- * holds.
+ * holds. Where the insert's `attributePlacement` gives the attribute a point, the text is at the
+ * point of the block the insert puts there, with `base` the block's base point, and where it gives
+ * a layer, on that layer.
  */
-export function attributeText(insert: Insert, definition: AttributeDefinition): Text {
+export function attributeText(insert: Insert, definition: AttributeDefinition, base?: Point): Text {
   // A definition made by hand may hold a text's own fields too, which the text keeps as it is.
   const from: GivenFields = definition;
   const own = (field: (typeof DRAWN_FIELDS)[number]) => Object.hasOwn(from, field);
+  const placing = attributePlaced(insert, definition);
+  const at = placing?.at && placeable(definition, insert) && blockPoint(insert, base, placing.at);
 
   const text = {
     kind: "text",
@@ -499,6 +537,8 @@ export function attributeText(insert: Insert, definition: AttributeDefinition): 
     ...(own("linetype") && { linetype: from.linetype }),
     ...(own("lineweight") && { lineweight: from.lineweight }),
     ...(own("at") && { at: from.at }),
+    ...(at && { at }),
+    ...(placing?.layer !== undefined && { layer: placing.layer }),
     ...(own("height") && { height: from.height }),
     ...(own("rotation") && { rotation: from.rotation }),
     ...(own("style") && { style: from.style }),
@@ -509,6 +549,31 @@ export function attributeText(insert: Insert, definition: AttributeDefinition): 
 
   // SAFETY: each field is the definition's own, as the text it draws holds it.
   return text as Text;
+}
+
+/**
+ * The point of a block that an insert puts at `at`, a point of the insert's space, as written:
+ * the insert's matrix, from its numbers as `placeAttribute` takes them, undone. Undefined where
+ * the matrix cannot be undone.
+ */
+function blockPoint(insert: Insert, base: Point | undefined, at: Point): Point | undefined {
+  const [sx, sy] = insert.scale ?? [1, 1];
+
+  const [a, b, c, d, e, f] = insertMatrix(
+    {
+      at: [written(insert.at[0]), written(insert.at[1])],
+      scale: [written(sx), written(sy)],
+      rotation: written(insert.rotation ?? 0),
+    },
+    base && [written(base[0]), written(base[1])],
+  );
+
+  const det = a * d - b * c;
+
+  if (!(det !== 0 && Number.isFinite(det))) return undefined;
+  const [x, y] = [written(at[0]) - e, written(at[1]) - f];
+
+  return [(d * x - c * y) / det, (a * y - b * x) / det];
 }
 
 /**
@@ -1283,7 +1348,7 @@ export function eachDrawn(
 
         draw(attributeParagraph(placed)!, {
           matrix: flip ?? at.outer,
-          layer: layerOf(definition.layer),
+          layer: layerOf(placed.layer),
           insertLayer: at.layer,
           from: inside,
           byBlock: at.byBlock,
@@ -1295,9 +1360,10 @@ export function eachDrawn(
         continue;
       }
 
-      draw(attributeText(at.insert, definition), {
+      const text = attributeText(at.insert, definition, at.base);
+      draw(text, {
         matrix: at.matrix,
-        layer: layerOf(definition.layer),
+        layer: layerOf(text.layer),
         insertLayer: at.layer,
         from: inside,
         byBlock: at.byBlock,

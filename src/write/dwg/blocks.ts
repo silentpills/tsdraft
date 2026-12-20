@@ -1,7 +1,12 @@
 // Where an insert puts what its block holds. tsdraft works this out for its extents and does
 // not export it, so it is stated here, and the writer's tests hold the view this gives to
 // what toDXF prints.
-import { attributeParagraph, placeAttribute } from "../../blocks.ts";
+import {
+  attributeParagraph,
+  attributePlaced,
+  attributeText,
+  placeAttribute,
+} from "../../blocks.ts";
 import type { Block, Entity, Insert, Text } from "../../drawing.ts";
 import { autocadFold } from "./names.ts";
 
@@ -82,9 +87,15 @@ export function eachInserted(
     const { tag, prompt: _prompt, value, kind: _kind, ...text } = definition;
     const set = insert.attributes;
 
+    // A point the insert gives the attribute, taken back into the block's coordinates.
+    const moved = attributePlaced(insert, definition)?.at
+      ? attributeText(insert, definition, block.base).at
+      : undefined;
+
     const drawn: Text = {
       kind: "text",
       ...text,
+      ...(moved !== undefined && { at: moved }),
       value: set !== undefined && Object.hasOwn(set, tag) ? set[tag]! : value,
     };
 

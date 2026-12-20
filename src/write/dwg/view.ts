@@ -6,6 +6,7 @@ import { measureDimensionText, measureParagraph, paragraphInStyle } from "../../
 import { leaderPicture } from "../../leaders.ts";
 import { imageCorners, imageFrame } from "../../images.ts";
 import { measureText } from "../../measure.ts";
+import { loopPolyline } from "../../fills.ts";
 import { polylineBox } from "../../polylines.ts";
 import { tableBox } from "../../tables.ts";
 import type {
@@ -145,7 +146,11 @@ function roughBox(
         break;
       case "hatch":
         // Each loop as the closed polyline it runs as, its arcs included.
-        for (const loop of e.loops) {
+        for (const given of e.loops) {
+          const loop = loopPolyline(given);
+
+          if (loop === undefined) continue;
+
           const box = polylineBox({
             kind: "polyline",
             layer: e.layer,

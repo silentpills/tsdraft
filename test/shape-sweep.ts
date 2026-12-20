@@ -26,6 +26,7 @@ import {
   type TableCellStyle,
   type TableStyle,
   type Hatch,
+  type HatchEdge,
   type HatchPattern,
   type Linetype,
   type PatternLine,
@@ -145,6 +146,7 @@ export const kinds = {
     scale: [2, 2],
     rotation: 30,
     attributes: { TAG: "T-1" },
+    attributePlacement: { TAG: { at: [21, 9], layer: "WALL" } },
     plotStyle: "Black",
   },
   "linear-dimension": {
@@ -269,6 +271,7 @@ export const kinds = {
       },
     ],
     pattern: { name: "STRIPES", scale: 2, angle: 30, origin: [1, 1] },
+    style: "outer",
     id: "w1",
     ...styled,
   },
@@ -435,7 +438,15 @@ export const kinds = {
     textBelow: "MIN.",
     id: "h-o",
   },
-  point: { kind: "point", layer: "0", at: [6, 5], rotation: 30, id: "w8", ...styled },
+  point: {
+    kind: "point",
+    layer: "0",
+    at: [6, 5],
+    rotation: 30,
+    elevation: 12.5,
+    id: "w8",
+    ...styled,
+  },
 } satisfies Kinds;
 
 /** A polyline of one width, with every field the polyline of `kinds` leaves out. */
@@ -465,6 +476,7 @@ const shaded: Required<Omit<Hatch, "pattern">> = {
       [20, 90, 180],
     ],
   },
+  style: "ignore",
   id: "w3",
   ...styled,
 };
@@ -481,8 +493,50 @@ const tinted: Required<Omit<Hatch, "pattern">> = {
     color: [30, 120, 200],
     tint: 0.4,
   },
+  style: "normal",
   id: "w4",
   ...styled,
+};
+
+/** An edge of each kind, with every field it can have. */
+type Edges = readonly [
+  Required<Extract<HatchEdge, { kind: "spline" }>>,
+  Required<Extract<HatchEdge, { kind: "arc" }>>,
+  Extract<HatchEdge, { kind: "line" }>,
+];
+
+/** A hatch of a loop of edges: a rational spline, an arc that runs clockwise and a line. */
+const edged: Omit<Hatch, "loops"> & { readonly loops: readonly [{ readonly edges: Edges }] } = {
+  kind: "hatch",
+  layer: "0",
+  loops: [
+    {
+      edges: [
+        {
+          kind: "spline",
+          degree: 3,
+          knots: [0, 0, 0, 0, 1, 1, 1, 1],
+          controlPoints: [
+            [130, 0],
+            [131, 2],
+            [133, 2],
+            [134, 0],
+          ],
+          weights: [1, 2, 2, 1],
+        },
+        {
+          kind: "arc",
+          center: [133, 0],
+          radius: 1,
+          startAngle: 0,
+          endAngle: 180,
+          clockwise: true,
+        },
+        { kind: "line", from: [132, 0], to: [130, 0] },
+      ],
+    },
+  ],
+  id: "w9",
 };
 
 /** A spline through fit points, with every field one can have. */
@@ -572,6 +626,7 @@ export const full: Required<Drawing> & {
   imageFrame: false,
   underlayFrame: "screen",
   wipeoutFrame: false,
+  date: "2026-12-20",
   fonts: [],
   plotStyles: { table: "Apollo.stb", named: ["Black"] },
   pointStyle: { figure: "cross", circle: true, square: true, size: { percent: 10 } },
@@ -742,6 +797,7 @@ export const full: Required<Drawing> & {
     {
       name: "TREE",
       base: [1, 2],
+      unitless: true,
       attributes: [
         {
           kind: "text",
@@ -786,6 +842,7 @@ export const full: Required<Drawing> & {
     fitted,
     shaded,
     tinted,
+    edged,
     {
       kind: "linear-dimension",
       layer: "0",

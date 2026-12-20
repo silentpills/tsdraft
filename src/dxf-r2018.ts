@@ -1,4 +1,5 @@
 import { heldColor, matchedIndex, storedColor } from "./colors.ts";
+import { julianDay } from "./dates.ts";
 import { storedTransparency } from "./transparency.ts";
 import {
   attributeTextStart,
@@ -68,6 +69,7 @@ import type {
   TextStyle,
   Units,
   Viewport,
+  HatchEdgeLoop,
   HatchPattern,
   Spline,
 } from "./drawing.ts";
@@ -81,6 +83,9 @@ import {
   gradientWritten,
   rgbNumber,
   hatchLines,
+  hatchLoopFlags,
+  hatchStyleCode,
+  isEdgeLoop,
   patternFinder,
   loopBulged,
   maskOf,
@@ -762,8 +767,8 @@ export function toDXFR2018(
       subclass: "AcDbBlockTableRecord",
       name: block.name,
       handle: blockHandles(block.name).record,
-      // A block is in the drawing's units, so that CAD inserts it at its own size.
-      flags: INSUNITS[drawing.units],
+      // A block is in the drawing's units, so that CAD inserts it at its own size, or in none.
+      flags: block.unitless === true ? 0 : INSUNITS[drawing.units],
       fields: blockRecordFields,
     })),
     // An xref's record states no units: the leading CAD app keeps the scale each insert of it has.
@@ -932,7 +937,7 @@ export function toDXFR2018(
         g(100, "AcDbEntity");
 
         if (paper) g(67, 1);
-        g(8, definition.layer);
+        g(8, placed.layer);
         g(100, "AcDbText");
 
         if (definition.kind === "paragraph") {
@@ -1320,6 +1325,16 @@ export function toDXFR2018(
   if (drawing.linetypeScale !== undefined && drawing.linetypeScale !== 1) {
     h(9, "$LTSCALE");
     h(40, drawing.linetypeScale);
+  }
+
+  // The day it states it was created and last updated, at midnight, local and universal alike.
+  const day = drawing.date === undefined ? undefined : julianDay(drawing.date);
+
+  if (day !== undefined) {
+    for (const name of ["$TDCREATE", "$TDUCREATE", "$TDUPDATE", "$TDUUPDATE"]) {
+      h(9, name);
+      h(40, day);
+    }
   }
 
   if (drawing.pointStyle !== undefined) {
@@ -1806,6 +1821,58 @@ function writeSpline(g: Group, e: Spline, begin: () => void): void {
   });
 }
 
+/**
+ * A hatch's loop of edges: no flags, which a loop of a polyline's points sets to 2, then each edge
+ * by its type, 1 a line, 2 an arc of a circle and 4 a spline, and no boundary objects. Its numbers
+ * are written as given, a spline's knots with 16 digits as a spline's are.
+ */
+function writeEdgeLoop(g: Group, loop: HatchEdgeLoop, flags: number): void {
+  g(92, flags);
+  g(93, loop.edges.length);
+
+  for (const edge of loop.edges) {
+    switch (edge.kind) {
+      case "line":
+        g(72, 1);
+        g(10, edge.from[0]);
+        g(20, edge.from[1]);
+        g(11, edge.to[0]);
+        g(21, edge.to[1]);
+        break;
+      case "arc":
+        g(72, 2);
+        g(10, edge.center[0]);
+        g(20, edge.center[1]);
+        g(40, edge.radius);
+        g(50, edge.startAngle);
+        g(51, edge.endAngle);
+        g(73, edge.clockwise === true ? 0 : 1);
+        break;
+      case "spline": {
+        const weights = edge.weights;
+        g(72, 4);
+        g(94, edge.degree);
+        g(73, weights === undefined ? 0 : 1);
+        g(74, 0); // not periodic
+        g(95, edge.knots.length);
+        g(96, edge.controlPoints.length);
+
+        for (const knot of edge.knots) g(40, sixteenDigits(knot));
+        edge.controlPoints.forEach(([x, y], i) => {
+          g(10, x);
+          g(20, y);
+
+          if (weights !== undefined) g(42, weights[i]!);
+        });
+        g(97, 0); // no fit points
+        break;
+      }
+    }
+  }
+
+  g(97, 0);
+}
+
 /** The vertical justification of the text a paragraph attribute would be as a line. */
 const TEXT_VALIGN_OF = { top: "top", middle: "middle", bottom: "bottom" } as const;
 
@@ -1917,7 +1984,7 @@ function writeEntity(
       return;
     case "point": {
       begin("POINT", "AcDbPoint");
-      point(g, 10, ...e.at);
+      point3(g, 10, ...e.at, e.elevation ?? 0);
       // The file holds the angle the figure is turned clockwise by.
       const turned = written(e.rotation ?? 0) % 360;
 
@@ -2027,10 +2094,18 @@ function writeEntity(
       const loops = e.loops;
       g(91, loops.length);
 
-      for (const loop of loops) {
+      for (const [k, loop] of loops.entries()) {
+        // The flags the hatch's style counts the loop by, none for the normal style.
+        const flags = hatchLoopFlags(e, k);
+
+        if (isEdgeLoop(loop)) {
+          writeEdgeLoop(g, loop, flags);
+          continue;
+        }
+
         const points = loop.points;
         const bulged = loopBulged(loop);
-        g(92, 2); // a polyline
+        g(92, 2 | flags); // a polyline
         g(72, bulged ? 1 : 0);
         g(73, 1); // closed
         g(93, points.length);
@@ -2043,7 +2118,8 @@ function writeEntity(
         g(97, 0);
       }
 
-      g(75, 0); // normal: the parity of the loops around a point
+      // Its island style: 0 normal, the parity of the loops around a point; 1 outer; 2 ignore.
+      g(75, hatchStyleCode(e.style));
 
       if (pattern === undefined) g(76, 1); // predefined
       else {

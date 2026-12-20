@@ -67,6 +67,63 @@ d.layer("A-WALL-PATT", { color: 8 }, () => {
 
 To blend two colors, see [Gradients](#gradients).
 
+### Loops of edges
+
+A loop can be a list of edges instead of points: `{ edges }`. Each edge is a line, an arc of a
+circle or a spline, in order. The file keeps each edge as given, so a circle stays a circle.
+
+```ts
+d.hatch([
+  {
+    edges: [
+      { kind: "line", from: [0, 0], to: [10, 0] },
+      { kind: "arc", center: [10, 5], radius: 5, startAngle: 270, endAngle: 90 },
+      { kind: "line", from: [10, 10], to: [0, 10] },
+      { kind: "arc", center: [0, 5], radius: 5, startAngle: 90, endAngle: 270 },
+    ],
+  },
+  // A whole circle: one arc from 0 to 360.
+  { edges: [{ kind: "arc", center: [5, 5], radius: 2, startAngle: 0, endAngle: 360 }] },
+]);
+```
+
+| Edge     | Fields                                                                         |
+| -------- | ------------------------------------------------------------------------------ |
+| `line`   | `from`, `to`                                                                   |
+| `arc`    | `center`, `radius`, `startAngle`, `endAngle` in degrees, `clockwise?`          |
+| `spline` | `degree`, `knots`, `controlPoints` and `weights?`, as a spline by its controls |
+
+- An arc runs counterclockwise from `startAngle` to `endAngle`.
+- With `clockwise: true` it runs clockwise from `-startAngle` to `-endAngle`, as the file holds
+  it. So 0 to 270 clockwise runs from +X down through −Y to +Y.
+- Angles are from 0 to 360, and a whole circle runs from 0 to 360.
+- Each edge starts where the one before ends, and the last ends where the first starts. They
+  must meet to 0.000001 once rounded to the 6 decimals tsdraft writes.
+- A spline's ends are where its curve starts and ends. With its end knots repeated degree plus
+  one times, those are its first and last control points.
+- A loop must enclose an area: two lines back and forth are refused.
+
+The pictures and the extents draw each arc as it is, and each span of a spline as 32 straight
+pieces. An edit moves, turns or scales a hatch of edges whole, and refuses to stretch its curves.
+The readers return each loop's edges.
+
+### Islands
+
+Loops count by their parity, so a loop inside a hole fills again. `d.hatch(loops, { style })`
+changes how the hatch fills loops inside loops, DXF group 75:
+
+| `style`              | Fills                                                         |
+| -------------------- | ------------------------------------------------------------- |
+| `"normal"` (default) | By the parity of all the loops around a point                 |
+| `"outer"`            | The outermost area alone: an island inside a hole stays empty |
+| `"ignore"`           | All inside the outermost loops, holes included                |
+
+With `outer` or `ignore`, each loop is marked as the leading CAD app counts it. A loop inside no
+other is external, flag 1, and one inside one other is outermost, flag 16. A loop is inside
+another when its first point is.
+
+`lint` refuses such a hatch whose loops times their sides pass 1,000,000.
+
 ## Patterns
 
 For a named `pattern`, supply your firm's `.pat` file. tsdraft has no built-in pattern library.
@@ -318,8 +375,17 @@ For a saved file, see [`drawOrder`](reading.md). A CAD sort table can change the
 
 ### HATCH
 
-A solid `HATCH` uses `SOLID`, normal island detection and a polyline path per loop. A patterned
-hatch supplies lines instead.
+A solid `HATCH` uses `SOLID` and its island style in group 75, normal by default. Each loop of
+points is a polyline path, and each loop of edges an edge path. A patterned hatch supplies lines
+instead.
+
+| DXF group                                          | Edge data                                                                                       |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| 92, 93                                             | Path flags: 2 for a polyline, 0 for edges, plus 1 or 16 by `style`; edge count                  |
+| 72 = 1, then 10/20, 11/21                          | A line: its start and its end                                                                   |
+| 72 = 2, then 10/20, 40, 50, 51, 73                 | An arc: center, radius, angles in degrees, 1 counterclockwise                                   |
+| 72 = 4, then 94, 73, 74, 95, 96, 40, 10/20, 42, 97 | A spline: degree, rational, 0, knot and control counts, knots, controls, weights, no fit points |
+| 97                                                 | 0 boundary objects after each path                                                              |
 
 | DXF group        | Pattern data                                                     |
 | ---------------- | ---------------------------------------------------------------- |

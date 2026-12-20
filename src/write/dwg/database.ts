@@ -12,6 +12,7 @@
 // `idHandle` gives the id, far above the others, and keeps it when the drawing around it changes.
 // A block's own objects, its attribute definitions and the attributes of an insert that has an id
 // take the handles tsdraft gives them from their names, in the same range.
+import { julianDay } from "../../dates.ts";
 import {
   ARROWHEADS,
   DEFAULT_LEADER_ARROWHEAD,
@@ -108,12 +109,16 @@ import {
 } from "../../underlays.ts";
 import { drawingLayers, layoutHandles, viewportView } from "../../layouts.ts";
 import { LINEWEIGHTS } from "../../linetypes.ts";
-import { fifteenDigits } from "../../format.ts";
+import { fifteenDigits, sixteenDigits } from "../../format.ts";
 import {
   GRADIENT_NAMES,
   gradientWritten,
   hatchLines,
+  hatchLoopFlags,
+  hatchStyleCode,
+  isEdgeLoop,
   loopBulged,
+  loopPolyline as drawnLoop,
   rgbNumber,
   maskOf,
   patternFinder,
@@ -146,6 +151,8 @@ import type {
   EntityColor,
   EntityTransparency,
   Hatch,
+  HatchEdgeLoop,
+  HatchPolylineLoop,
   HatchPattern,
   Image,
   Underlay,
@@ -320,10 +327,13 @@ function curved(e: Polyline): boolean {
   );
 }
 
-const loopPolylines = new WeakMap<Hatch["loops"][number], Polyline>();
+const loopPolylines = new WeakMap<HatchPolylineLoop, Polyline>();
 
-/** A loop of a hatch as the closed polyline it runs as, made once for each loop. */
-function loopPolyline(loop: Hatch["loops"][number]): Polyline {
+/**
+ * A loop of a hatch as the closed polyline it runs as, made once for each loop: a loop of edges
+ * as `drawnLoop` draws it.
+ */
+function loopPolyline(loop: HatchPolylineLoop): Polyline {
   let line = loopPolylines.get(loop);
 
   if (!line) {
@@ -404,7 +414,10 @@ export function drawingExtents(
    * or the corners of the box of a loop with an arc.
    */
   const hatchPoints = (e: Hatch, at: (x: number, y: number) => void, written: boolean): void => {
-    for (const loop of e.loops) {
+    for (const given of e.loops) {
+      const loop = drawnLoop(given);
+
+      if (loop === undefined) continue;
       const line = loopPolyline(loop);
       const box = boxOf(line);
 
@@ -1244,7 +1257,7 @@ function entityRecord(
         S.POINT_FIELDS,
         {
           ...head,
-          at: [dxfDouble(e.at[0]), dxfDouble(e.at[1]), 0],
+          at: [dxfDouble(e.at[0]), dxfDouble(e.at[1]), dxfDouble(e.elevation ?? 0)],
           thickness: 0,
           extrusion: [0, 0, 1],
           // The degrees the DXF prints, times π over 180, as the app holds what it reads.
@@ -1336,9 +1349,65 @@ function entityRecord(
 }
 
 /**
+ * A hatch's loop of edges as the leading CAD app holds it from tsdraft's DXF (spec 20.4.75): no
+ * flags, then each edge by its type, 1 a line, 2 an arc of a circle with its angles in radians and
+ * 4 a spline with no fit points, and no boundary objects.
+ */
+function edgePath(loop: HatchEdgeLoop, flags: number): Rec {
+  const xy = ([x, y]: Point): [number, number] => [dxfDouble(x), dxfDouble(y)];
+
+  return {
+    flags,
+    edgeCount: loop.edges.length,
+    edges: loop.edges.map((edge): Rec => {
+      switch (edge.kind) {
+        case "line":
+          return { type: 1, start: xy(edge.from), end: xy(edge.to) };
+        case "arc": {
+          const [start, end] = [radians(edge.startAngle), radians(edge.endAngle)];
+
+          // An end less than the start is held a turn on, as the leading CAD app holds it.
+          return {
+            type: 2,
+            center: xy(edge.center),
+            radius: dxfDouble(edge.radius),
+            startAngle: start,
+            endAngle: end < start ? end + 2 * Math.PI : end,
+            counterclockwise: edge.clockwise === true ? 0 : 1,
+          };
+        }
+
+        case "spline": {
+          const weights = edge.weights;
+
+          return {
+            type: 4,
+            degree: edge.degree,
+            rational: weights === undefined ? 0 : 1,
+            periodic: 0,
+            knotCount: edge.knots.length,
+            controlCount: edge.controlPoints.length,
+            // As the leading CAD app reads a knot the DXF writes with 16 digits.
+            knots: edge.knots.map((knot) => dxfNumber(sixteenDigits(knot))),
+            controls: edge.controlPoints.map((p, i) => ({
+              point: xy(p),
+              ...(weights !== undefined && { weight: dxfDouble(weights[i]!) }),
+            })),
+            fitCount: 0,
+            fitPoints: [],
+          };
+        }
+      }
+    }),
+    boundaryCount: 0,
+    boundaries: [],
+  };
+}
+
+/**
  * A hatch as the CAD app holds it from tsdraft's DXF: its gradient, in the plane, each loop a
- * closed polyline with a bulge at each point where one is not 0, bounding nothing, of the normal
- * style, solid or with its pattern's lines, and one seed point at the origin. The DXF gives a
+ * closed polyline with a bulge at each point where one is not 0 or a path of its edges, bounding
+ * nothing, of its island style, solid or with its pattern's lines, and one seed point at the origin. The DXF gives a
  * line's numbers with 15 digits and its angle in degrees.
  */
 function hatchData(e: Hatch, patternOf: (name: string) => HatchPattern | undefined): Rec {
@@ -1381,11 +1450,15 @@ function hatchData(e: Hatch, patternOf: (name: string) => HatchPattern | undefin
     solid: pattern === undefined ? 1 : 0,
     associative: 0,
     pathCount: e.loops.length,
-    paths: e.loops.map((loop) => {
+    paths: e.loops.map((loop, k) => {
+      // The flags the hatch's style counts the loop by, none for the normal style.
+      const flags = hatchLoopFlags(e, k);
+
+      if (isEdgeLoop(loop)) return edgePath(loop, flags);
       const bulged = loopBulged(loop);
 
       return {
-        flags: 2, // a polyline
+        flags: 2 | flags, // a polyline
         bulged: bulged ? 1 : 0,
         closed: 1,
         pointCount: loop.points.length,
@@ -1397,7 +1470,7 @@ function hatchData(e: Hatch, patternOf: (name: string) => HatchPattern | undefin
         boundaries: [],
       };
     }),
-    style: 0, // the parity of the loops around a point
+    style: hatchStyleCode(e.style), // 0 normal, the parity of the loops around a point
     patternType: pattern?.type ?? 1, // predefined for a solid hatch
     ...(pattern && {
       patternAngle: radians(pattern.angle),
@@ -1531,6 +1604,8 @@ interface Slot {
 }
 
 export interface Database {
+  /** The day the file states it was created and last updated: the drawing's, or `FIXED_DATE`. */
+  date: JulianDate;
   /** AcDb:AcDbObjects. */
   objects: Uint8Array;
   map: MapEntry[];
@@ -2416,7 +2491,7 @@ export function buildDatabase(
       insertMarks: inserts.map(() => 1),
       description: "",
       previewSize: 0,
-      insertUnits: block ? INSUNITS[drawing.units] : 0,
+      insertUnits: block && block.unitless !== true ? INSUNITS[drawing.units] : 0,
       explodable: 1,
       scaling: 0,
       nullHandle: NO_HARD_POINTER,
@@ -3772,7 +3847,7 @@ export function buildDatabase(
 
         const head = entityHead(
           handle,
-          layerOf(definition.layer),
+          layerOf(placed.layer),
           BY_LAYER,
           lineweightIndex(undefined),
           slot.handle,
@@ -3798,7 +3873,7 @@ export function buildDatabase(
                 attributeParagraph(placed)!,
                 style,
                 styleHandle,
-                layerOf(definition.layer),
+                layerOf(placed.layer),
                 placed.mirrored,
               ),
             }),
@@ -4433,13 +4508,17 @@ export function buildDatabase(
   const openSetup = openSheet && pageSetup(openSheet.paper);
   const openBox = openSheet && sheetExtents(openSheet, drawing, drawnTables);
 
+  // The drawing's day at midnight, which the file has in local time alone.
+  const day = drawing.date === undefined ? undefined : julianDay(drawing.date);
+  const date: JulianDate = day === undefined ? FIXED_DATE : { day, ms: 0 };
+
   const header: Rec = {
     ...HEADER_DEFAULTS,
     flags: num(HEADER_DEFAULTS, "flags") | XEDIT_OFF,
-    TDCREATE_day: FIXED_DATE.day,
-    TDCREATE_ms: FIXED_DATE.ms,
-    TDUPDATE_day: FIXED_DATE.day,
-    TDUPDATE_ms: FIXED_DATE.ms,
+    TDCREATE_day: date.day,
+    TDCREATE_ms: date.ms,
+    TDUPDATE_day: date.day,
+    TDUPDATE_ms: date.ms,
     HANDSEED: { code: 0, value: handSeed },
     LTSCALE: dxfDouble(drawing.linetypeScale ?? 1),
     ...(drawing.pointStyle && pointHeader(drawing.pointStyle)),
@@ -4538,6 +4617,7 @@ export function buildDatabase(
     measurement:
       drawing.units === "in" || drawing.units === "ft" || drawing.units === "ftUS" ? 0 : 1,
     objectCount: out.map.length,
+    date,
   };
 }
 

@@ -381,7 +381,10 @@ function used(
 
 /** An entity with the file's own `Standard` style named by its stand-in, as the drawing holds it. */
 function withStandIns(e: Entity, tables: FileTables): Entity {
-  if (!("style" in e) || !isString(e.style) || layerKey(e.style) !== "standard") return e;
+  // A hatch's style is how it fills its islands, and names no style of the file.
+  if (e.kind === "hatch" || !("style" in e) || !isString(e.style)) return e;
+
+  if (layerKey(e.style) !== "standard") return e;
 
   if (e.kind === "text" || e.kind === "paragraph") return e;
   let table = "dimensionStyles";

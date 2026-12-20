@@ -51,7 +51,7 @@ import {
 } from "./drawing.ts";
 import {
   dimensionMask,
-  drawnLoops,
+  styledLoops,
   gradientBoxer,
   type GradientPicture,
   gradientWritten,
@@ -3706,7 +3706,7 @@ function hatchToSvg(
   let left = room;
   let walked = 0;
 
-  for (const loop of drawnLoops(loops)) {
+  for (const loop of styledLoops(e, step)) {
     if (left < 0) break;
     const sides = loopSides(loop);
     walked += sides.length;
@@ -3790,7 +3790,7 @@ function patternToSvg(
   };
 
   // The loops and the lines as the file holds them: points with 6 decimals, lines with 15 digits.
-  const rings = drawnLoops(e.loops).map(loopSides);
+  const rings = styledLoops(e, step).map(loopSides);
   const digits = (value: number) => Number(fifteenDigits(value));
 
   const lines = pattern.lines.map((line) => {

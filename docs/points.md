@@ -43,8 +43,17 @@ height in a model-space picture.
 `point(at, { rotation })` measures degrees counterclockwise. The builder normalizes the angle into
 the range from 0 up to 360.
 
-The entity is `{ kind: "point", layer, at, rotation? }`. It can also carry `linetype` and
-`lineweight`.
+`point(at, { elevation })` gives the point a Z, such as a control point's height. DXF writes it
+as group 30 of the location, and DWG as its Z. An elevation of 0 is left out.
+
+The plan, the extents and the pictures use X and Y alone.
+
+```ts
+d.point([6012345.678, 2101234.567], { elevation: 102.375 });
+```
+
+The entity is `{ kind: "point", layer, at, rotation?, elevation? }`. It can also carry
+`linetype` and `lineweight`.
 
 ## How it plots
 
@@ -59,7 +68,7 @@ Extents count only the point location. A relative mark needs those extents to de
 ## Reading
 
 `readDXF` returns `{ kind: "point", at, rotation? }` and keeps the header's raw `pdmode` and
-`pdsize`.
+`pdsize`. The readers do not return a point's elevation.
 
 Call `pointStyleOf(pdmode, pdsize)` for the plotted style. An unsupported mode displays a dot. A
 size of 0 selects `{ percent: 5 }`.
@@ -72,3 +81,4 @@ If `lint` rejects a point or style, check these values.
 - Choose one of the five figures. Pass booleans for `circle` and `square`.
 - Use a positive size or percent below 1e100 that stays above zero when written.
 - Supply finite coordinates and a normalized rotation from 0 up to 360.
+- Give an elevation that is finite and below 1e100.

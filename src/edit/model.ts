@@ -786,7 +786,7 @@ export function additionsOf(
     standIns.set(layerKey(alias), key.slice(key.indexOf(":") + 1));
 
   const named = (e: Entity): Entity =>
-    "style" in e && isString(e.style) && standIns.has(layerKey(e.style))
+    e.kind !== "hatch" && "style" in e && isString(e.style) && standIns.has(layerKey(e.style))
       ? { ...e, style: "Standard" }
       : e;
 

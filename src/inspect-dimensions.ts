@@ -23,6 +23,7 @@ import {
   type Dimension,
 } from "./dimensions.ts";
 import type { DimensionStyle, Drawing, Entity, Insert, Layout, Point } from "./drawing.ts";
+import { drawnLoops } from "./fills.ts";
 import { written } from "./format.ts";
 import { isNumber, isObjectOrArray, isString } from "./guards.ts";
 import { grid, type Box, type InspectOptions } from "./inspect.ts";
@@ -1211,9 +1212,9 @@ function piecesOf(
 
         if (!spend(loops.length)) return;
 
-        for (const loop of filled(loops)) {
+        for (const loop of drawnLoops(loops)) {
           if (!spend(1)) return;
-          sides(loop?.points, loop?.bulges, true, matrix);
+          sides(loop.points, loop.bulges, true, matrix);
         }
 
         return;

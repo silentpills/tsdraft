@@ -913,7 +913,7 @@ export function boxer(
 
     for (let i = 0; i < listed.length; i++) {
       const definition = listed[i]!;
-      const value = attributeText(insert, definition);
+      const value = attributeText(insert, definition, held.block.base);
       const repeated = set === undefined || !Object.hasOwn(set, definition.tag);
 
       const cost =
@@ -924,7 +924,7 @@ export function boxer(
           : 0);
 
       if (cost > 0 && !spend(cost)) return false;
-      const layer = definition.layer;
+      const layer = value.layer;
       const hidden = layer === "0" ? held.hidden : isHidden(layerOf(layer, held.inside));
 
       if (hidden) continue;
