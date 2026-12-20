@@ -11,6 +11,12 @@ styles. If you handle every `LintRule`, add `"plot-style"`.
   and its pitch and family with the bold and italic flags. Measurements, `toSVG` and `lint` use
   the face's metrics, and `toPDF` embeds it under `fontFaceKey(face)`. See
   [A firm's own faces](docs/text.md#a-firms-own-faces).
+- A face may come from an OpenType `.otf` file of TrueType outlines as well as a `.ttf`:
+  `readFontFace`, `readTextFont`, `lint`, the style's file, `toSVG` and `toPDF` take either, and
+  the style holds the `.otf` name. `readFontFace` reads the outlines from the file's bytes and
+  refuses, with a `RangeError`, a face of PostScript (CFF or CFF2) outlines, which the leading CAD
+  app cannot use, and a collection (`.ttc` or `.otc`). See
+  [A firm's own faces](docs/text.md#a-firms-own-faces).
 - Give a text style a fixed height with `textStyle({ height })`. A text or paragraph without a
   height of its own takes it.
 - Set a run of a paragraph in another registered face of its style's family with `\f`, such as

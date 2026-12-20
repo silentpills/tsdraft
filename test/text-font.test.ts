@@ -52,7 +52,8 @@ test("TrueType placement uses the top of A, the ink of each word and the Windows
   assert.throws(() => readTextFont(file, bytes.subarray(0, 64)), /Cannot measure/);
   assert.throws(() => readTextFont("../face.ttf", bytes), /name alone/);
   assert.throws(() => readTextFont("faces\\face.ttf", bytes), /name alone/);
-  assert.throws(() => readTextFont("face.otf", bytes), /name alone/);
+  assert.throws(() => readTextFont("face.ttc", bytes), /name alone/);
+  assert.throws(() => readTextFont("face.woff", bytes), /name alone/);
 });
 
 const sample = () => {
@@ -105,6 +106,16 @@ test("a file and a family must agree and another set of faces replaces the first
   assert.deepEqual(withTextFonts(first, []).textStyles.filter(textFontOf), []);
   assert.equal(first.textStyles.filter(textFontOf).length, 3);
   assert.throws(() => withTextFonts(sheets, [{ ...font }]), /readTextFont/);
+
+  // A read style that names a face's .otf file of TrueType outlines takes it as it takes a .ttf.
+  const otf = readTextFont("JetBrainsMono-Regular.otf", bytes);
+
+  const opentype = withTextFonts(
+    { ...before, textStyles: [{ ...plain, font: "C:\\fonts\\JetBrainsMono-Regular.OTF" }] },
+    [otf],
+  );
+
+  assert.deepEqual(opentype.textStyles.map(textFontOf), [otf]);
 });
 
 test("a supplied face sets the wrap, bearings, advances and underline of a paragraph", () => {

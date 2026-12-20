@@ -1,6 +1,7 @@
-// A TrueType font file, read to be embedded in a PDF and cut to the glyphs the PDF uses. The
-// file is untrusted input: every offset and count is held to the bytes before it is read, each
-// glyph is read once, and a font whose glyphs are built of each other in a cycle is refused.
+// A TrueType font file, a `.ttf` or an OpenType `.otf` of TrueType outlines, read to be embedded
+// in a PDF and cut to the glyphs the PDF uses. The file is untrusted input: every offset and
+// count is held to the bytes before it is read, each glyph is read once, and a font whose glyphs
+// are built of each other in a cycle is refused.
 
 /** A TrueType font a PDF can embed, read from its file. */
 export interface TrueType {
@@ -67,6 +68,39 @@ interface Table {
 }
 
 /**
+ * What a font file's own bytes say it holds, whatever its name: `truetype` for one face of
+ * TrueType outlines, its tables `glyf` and `loca`, as a `.ttf` or an OpenType `.otf` holds them;
+ * `postscript` for one face of PostScript outlines, an sfnt tagged `OTTO` or with a table `CFF `
+ * or `CFF2`; `collection` for a TrueType or OpenType collection, tagged `ttcf`; and `other` for
+ * anything else. It reads only the header and the list of tables, each held to the bytes.
+ */
+export function fontOutlines(
+  bytes: Uint8Array,
+): "truetype" | "postscript" | "collection" | "other" {
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength < 12) return "other";
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const version = view.getUint32(0);
+
+  if (version === 0x74746366) return "collection";
+
+  if (version === 0x4f54544f) return "postscript";
+
+  if (version !== 0x00010000 && version !== 0x74727565) return "other";
+  const count = view.getUint16(4);
+
+  if (12 + count * 16 > bytes.byteLength) return "other";
+
+  for (let i = 0; i < count; i++) {
+    const tag = view.getUint32(12 + i * 16);
+
+    // `CFF ` and `CFF2`, the tables of PostScript outlines.
+    if (tag === 0x43464620 || tag === 0x43464632) return "postscript";
+  }
+
+  return "truetype";
+}
+
+/**
  * Reads a TrueType font file for embedding, or says why a PDF cannot embed it: it is not a
  * TrueType font, a table runs past the end of the file or holds counts its bytes cannot, a glyph
  * is malformed or built of itself, or its licence bits forbid embedding it or cutting it to a
@@ -106,9 +140,11 @@ function read(bytes: Uint8Array): TrueType {
   if (size < 12) throw new Refused("it is too short to be a font");
   const version = u32(0);
 
-  if (version === 0x4f54544f) throw new Refused("its outlines are PostScript, not TrueType");
+  const outlines = fontOutlines(bytes);
 
-  if (version === 0x74746366) throw new Refused("it is a collection of fonts");
+  if (outlines === "postscript") throw new Refused("its outlines are PostScript, not TrueType");
+
+  if (outlines === "collection") throw new Refused("it is a collection of fonts");
 
   if (version !== 0x00010000 && version !== 0x74727565) {
     throw new Refused("it is not a TrueType font");

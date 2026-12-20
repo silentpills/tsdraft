@@ -4,11 +4,12 @@ import { FONT_METRICS_RANGES, type FontMetrics } from "./font-metrics.ts";
 import { nearestFont } from "./fonts.ts";
 import { isString } from "./guards.ts";
 import type { DrawingRead } from "./read/model.ts";
-import { readTrueType } from "./truetype.ts";
+import { fontOutlines, readTrueType } from "./truetype.ts";
 
 /**
- * A TrueType face, measured from its file: a regular face for text in an existing drawing, by
- * `readTextFont`, or any static face for a new drawing's text styles, by `readFontFace`.
+ * A face of TrueType outlines, measured from its `.ttf` or `.otf` file: a regular face for text in
+ * an existing drawing, by `readTextFont`, or any static face for a new drawing's text styles, by
+ * `readFontFace`.
  */
 export interface TextFont {
   /** The basename of the file that supplied the measurements. */
@@ -50,20 +51,22 @@ export function textInk(font: TextFont): TextInk | undefined {
 }
 
 /**
- * Measure a regular TrueType file once for use with `withTextFonts`, `measureText` or `measureParagraph`.
- * Pass the file name alone. The result keeps no font bytes. Throws a RangeError if
- * the face cannot be measured or its licence bits do not allow a PDF subset.
+ * Measure a regular face's `.ttf` file, or `.otf` file of TrueType outlines, once for use with
+ * `withTextFonts`, `measureText` or `measureParagraph`. Pass the file name alone. The result keeps
+ * no font bytes. Throws a RangeError if the face cannot be measured, its outlines are PostScript,
+ * or its licence bits do not allow a PDF subset.
  */
 export function readTextFont(file: string, bytes: Uint8Array): TextFont {
   return measured(file, bytes, false);
 }
 
 /**
- * Measure any static TrueType face, regular, bold, italic or of another weight, for a text style
- * of a new drawing that `createDrawing({ fonts })` registers. Pass the file name alone, which the
- * style names as its font and the file stores. The result keeps no font bytes. Throws a
- * RangeError if the face cannot be measured, varies, or its licence bits do not allow a PDF
- * subset.
+ * Measure any static face of TrueType outlines, regular, bold, italic or of another weight, from
+ * its `.ttf` or `.otf` file, for a text style of a new drawing that `createDrawing({ fonts })`
+ * registers. Pass the file name alone, which the style names as its font and the file stores. The
+ * result keeps no font bytes. Throws a RangeError if the face cannot be measured, varies, its
+ * outlines are PostScript (CFF), which the leading CAD app cannot use, the file is a collection,
+ * or its licence bits do not allow a PDF subset.
  */
 export function readFontFace(file: string, bytes: Uint8Array): TextFont {
   return measured(file, bytes, true);
@@ -78,12 +81,13 @@ function pitchAndFamilyOf(font: { fixedPitch: boolean; serifStyle: number }): nu
 
 /**
  * True for a face's file name as a style may hold it: the name alone, at most 255 characters,
- * ending in `.ttf`, with no control character, which a DXF group could not hold.
+ * ending in `.ttf` or `.otf`, with no control character, which a DXF group could not hold. The
+ * name says nothing of the outlines: `readFontFace` reads them from the bytes.
  */
 export function isFaceFile(file: string): boolean {
   return (
     file.length <= 255 &&
-    /^[^\\/:]+\.ttf$/i.test(file) &&
+    /^[^\\/:]+\.(ttf|otf)$/i.test(file) &&
     !Array.from(file).some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 0x7f)
   );
 }
@@ -98,7 +102,20 @@ export function isFaceFamily(family: string): boolean {
 
 function measured(file: string, bytes: Uint8Array, anyFace: boolean): TextFont {
   if (!isString(file) || !isFaceFile(file))
-    throw new RangeError("Give the TrueType file name alone, including .ttf");
+    throw new RangeError(
+      "Give the file name alone of one face, ending in .ttf or .otf: not a path, and not a collection (.ttc or .otc)",
+    );
+  const outlines = fontOutlines(bytes);
+
+  if (outlines === "postscript")
+    throw new RangeError(
+      `${file} is an OpenType font of PostScript (CFF) outlines, which the leading CAD app cannot use: it sets the text in another font. Use the build of the font with TrueType outlines, as a .ttf or a .otf`,
+    );
+
+  if (outlines === "collection")
+    throw new RangeError(
+      `${file} is a font collection, which holds several faces: give the .ttf or .otf file of one face`,
+    );
   const font = readTrueType(bytes);
 
   if (isString(font)) throw new RangeError(`Cannot measure ${file} because ${font}`);
@@ -329,7 +346,7 @@ export function withTextFonts(read: DrawingRead, fonts: readonly TextFont[]): Dr
       !style.bigFont &&
       family.length <= 127 &&
       file.length <= 1024 &&
-      (!file || /\.ttf$/i.test(file)) &&
+      (!file || /\.(ttf|otf)$/i.test(file)) &&
       !nearestFont(family || file).exact
     ) {
       const leaf = file.slice(Math.max(file.lastIndexOf("/"), file.lastIndexOf("\\")) + 1);

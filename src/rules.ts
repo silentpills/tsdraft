@@ -494,7 +494,7 @@ const STANDARD_STYLE =
   "The text style Standard is in every drawing, with the font txt.shx, and cannot be defined. The leading CAD app keeps the first style of a name and skips a second";
 
 const FONT =
-  'A font must be one of FONTS, the fonts the 2025 release of the leading CAD app or Windows installs: an SHX font by its file name, such as "txt.shx", or a TrueType font by its typeface, such as "Arial"; or the file of a face the drawing registers in createDrawing({ fonts }), such as "IBMPlexSansCondensed-Bold.ttf". That app draws text in a font it does not have in another font, and its AUDIT reports nothing';
+  'A font must be one of FONTS, the fonts the 2025 release of the leading CAD app or Windows installs: an SHX font by its file name, such as "txt.shx", or a TrueType font by its typeface, such as "Arial"; or the file of a face the drawing registers in createDrawing({ fonts }), such as "IBMPlexSansCondensed-Bold.ttf" or a .otf of TrueType outlines. That app draws text in a font it does not have in another font, and its AUDIT reports nothing';
 
 const OBLIQUE =
   "An oblique angle must be from -85 to 85 degrees. The leading CAD app's AUDIT reports a text style or a text slanted further";
@@ -1226,7 +1226,7 @@ type CheckedScale<S> = S extends number
 /** Resolves to `F` when it is one of `FONTS`, and to the error message otherwise. */
 export type FontOf<F extends string> = string extends F
   ? F
-  : F extends Font | `${string}.ttf` | `${string}.TTF`
+  : F extends Font | `${string}.ttf` | `${string}.TTF` | `${string}.otf` | `${string}.OTF`
     ? F
     : typeof FONT;
 
@@ -4656,7 +4656,7 @@ export function paperProblem(paper: unknown): string | undefined {
 }
 
 export const REGISTERED_FACE =
-  "fonts must be a list of faces from readFontFace: each a file name alone ending in .ttf with no control character, a family of 1 to 127 letters, digits, spaces, . _ and -, a positive capHeight, bold and italic true or false, and a pitchAndFamily of 0x12, 0x22 or 0x31";
+  "fonts must be a list of faces from readFontFace: each a file name alone ending in .ttf or .otf with no control character, a family of 1 to 127 letters, digits, spaces, . _ and -, a positive capHeight, bold and italic true or false, and a pitchAndFamily of 0x12, 0x22 or 0x31";
 
 /**
  * What is wrong with a face of a drawing's `fonts`, or undefined: the fields `readFontFace` gives

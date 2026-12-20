@@ -730,7 +730,8 @@ export interface TextStyle {
   readonly name: string;
   /**
    * One of `FONTS`: an SHX font by its file name, a TrueType font by its typeface; or the file
-   * name of a face of the drawing's `fonts`, such as `"IBMPlexSansCondensed-SemiBold.ttf"`.
+   * name of a face of the drawing's `fonts`, a `.ttf` or a `.otf` of TrueType outlines, such as
+   * `"IBMPlexSansCondensed-SemiBold.ttf"`.
    */
   readonly font: string;
   /**
@@ -1824,8 +1825,8 @@ export interface Drawing {
   /** Text styles beyond `Standard`, which every drawing has. */
   readonly textStyles?: readonly TextStyle[];
   /**
-   * The TrueType faces the drawing's text styles may name by their files, which `readFontFace`
-   * measures. The writers name each by its file and family; `toPDF` embeds the files given it.
+   * The faces of TrueType outlines, from `.ttf` or `.otf` files, that the drawing's text styles
+   * may name by their files, which `readFontFace` measures. The writers name each by its file and family; `toPDF` embeds the files given it.
    */
   readonly fonts?: readonly TextFont[];
   /** The blocks that inserts place. */
@@ -1989,9 +1990,9 @@ export interface DrawingOptions<
   /** What figure every point plots as, and how big. Defaults to a dot. R2018 only. */
   readonly pointStyle?: PointStyle;
   /**
-   * TrueType faces from `readFontFace`, which a text style names by its file as its font, such
-   * as `"IBMPlexSansCondensed-Bold.ttf"`, and a paragraph's `\f` code by its family, with `b1`
-   * for its bold face and `i1` for its italic. R2018 only.
+   * Faces of TrueType outlines from `readFontFace`, which a text style names by its `.ttf` or
+   * `.otf` file as its font, such as `"IBMPlexSansCondensed-Bold.ttf"`, and a paragraph's `\f`
+   * code by its family, with `b1` for its bold face and `i1` for its italic. R2018 only.
    */
   readonly fonts?: readonly TextFont[];
   /**

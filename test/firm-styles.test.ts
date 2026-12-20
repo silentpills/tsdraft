@@ -11,6 +11,7 @@ import {
   fontFaceKey,
   lint,
   lintDWG,
+  pdfFace,
   readDWG,
   readDXF,
   readFontFace,
@@ -130,6 +131,119 @@ test("a text style names a registered face by its file, with its family and a fi
   assert.match(svg, /data-font="JetBrains Mono Bold"/);
 });
 
+/**
+ * An sfnt of the tag and tables given, each table empty: enough for a reader to say what the file
+ * holds from its own bytes.
+ */
+function sfnt(version: number, tags: readonly string[]): Uint8Array {
+  const out = new Uint8Array(12 + 16 * tags.length);
+  const view = new DataView(out.buffer);
+  view.setUint32(0, version);
+  view.setUint16(4, tags.length);
+  tags.forEach((tag, i) => {
+    for (let k = 0; k < 4; k++) out[12 + 16 * i + k] = tag.charCodeAt(k);
+    view.setUint32(12 + 16 * i + 8, out.length);
+  });
+
+  return out;
+}
+
+test("a face's .otf file of TrueType outlines is a face as its .ttf is, in DXF, DWG, lint, SVG and PDF", async () => {
+  // An OpenType font of TrueType outlines is the same sfnt as a .ttf, under another name.
+  const otfFile = "JetBrainsMono-Regular.otf";
+  const otfBytes = new Uint8Array(bytes);
+  const otf = readFontFace(otfFile, otfBytes);
+  assert.equal(otf.file, otfFile);
+  assert.equal(fontFaceKey(otf), "JetBrains Mono");
+  assert.equal(readTextFont("JETBRAINSMONO.OTF", otfBytes).family, "JetBrains Mono");
+
+  const d = createDrawing({ units: "ftUS", fonts: [otf] });
+  d.textStyle({ name: "NOTE", font: otfFile, height: 0.0805 });
+  d.layout("S-1", { paper: "ARCH C" }, () => {
+    d.text([1, 1], "HT1863", { style: "NOTE", align: "center" });
+    d.paragraph("\\pxqj;THE STATION IS A DISK.", { at: [1, 10], width: 3, style: "NOTE" });
+  });
+  const drawing = d.build();
+  assert.deepEqual(lint(drawing), []);
+  assert.deepEqual(lintDWG(drawing), []);
+
+  const dxf = toDXF(drawing);
+  const style = named(dxf, "STYLE", "NOTE");
+  assert.deepEqual(valuesOf(style, 3), [otfFile]);
+  assert.deepEqual(valuesOf(style, 1000), ["JetBrains Mono"]);
+  assert.deepEqual(valuesOf(style, 1071), [String(0x31)]);
+
+  for (const read of [await readDXF(dxf), await readDWG(toDWG(drawing))]) {
+    const held = read.textStyles.find((s) => s.name === "NOTE");
+    assert.equal(held?.font, otfFile);
+    assert.equal(held?.family, "JetBrains Mono");
+  }
+
+  // The same face from either file measures the same.
+  const ttf = createDrawing({ units: "ftUS", fonts: [regular] });
+  ttf.textStyle({ name: "NOTE", font: file, height: 0.0805 });
+  ttf.layout("S-1", { paper: "ARCH C" }, () => {
+    ttf.text([1, 1], "HT1863", { style: "NOTE", align: "center" });
+    ttf.paragraph("\\pxqj;THE STATION IS A DISK.", { at: [1, 10], width: 3, style: "NOTE" });
+  });
+  const svg = toSVG(drawing, { layout: "S-1" });
+  assert.match(svg, /data-font="JetBrains Mono"/);
+  assert.equal(svg, toSVG(ttf.build(), { layout: "S-1" }));
+
+  const missing: string[] = [];
+
+  const pdf = new TextDecoder("latin1").decode(
+    toPDF(drawing, {
+      fonts: { [fontFaceKey(otf)]: otfBytes },
+      deflate: (data) => deflateSync(data),
+      missing: (_layer, character) => missing.push(character),
+    }),
+  );
+
+  assert.deepEqual(missing, []);
+  assert.equal(pdf.match(/\/FontFile2/g)?.length, 1);
+  assert.match(pdf, /\/BaseFont \/[A-Z]{6}\+JetBrainsMono-Regular/);
+});
+
+test("a face of PostScript outlines, or a collection, is refused from its own bytes", () => {
+  // Tagged OTTO, as an OpenType font of CFF outlines is.
+  for (const [name, data] of [
+    ["Nimbus-Regular.otf", sfnt(0x4f54544f, ["CFF ", "head", "OS/2"])],
+    ["Nimbus-Regular.otf", sfnt(0x4f54544f, ["CFF2", "head", "fvar"])],
+    // The TrueType tag over CFF outlines, under either name: the bytes decide, not the name.
+    ["Nimbus-Regular.ttf", sfnt(0x00010000, ["CFF ", "head", "OS/2"])],
+    ["Nimbus-Regular.otf", sfnt(0x00010000, ["CFF2", "head"])],
+  ] as const) {
+    assert.throws(() => readFontFace(name, data), {
+      name: "RangeError",
+      message:
+        /PostScript \(CFF\) outlines, which the leading CAD app cannot use.*build of the font with TrueType outlines/,
+    });
+    assert.throws(() => readTextFont(name, data), /PostScript \(CFF\) outlines/);
+  }
+
+  // A PDF does not embed one either, whatever its file says it is.
+  assert.equal(pdfFace("Nimbus Sans", sfnt(0x00010000, ["CFF ", "head"])), "Courier");
+
+  // A collection holds several faces: refused by its name and by its bytes.
+  for (const name of ["Noto.ttc", "Noto.otc", "Noto.TTC"])
+    assert.throws(() => readFontFace(name, bytes), /not a collection \(\.ttc or \.otc\)/);
+  const collection = sfnt(0x74746366, []);
+
+  for (const name of ["Noto.ttf", "Noto.otf"])
+    assert.throws(() => readFontFace(name, collection), {
+      name: "RangeError",
+      message: /is a font collection, which holds several faces/,
+    });
+
+  // The rules that held for a .ttf hold for a .otf.
+  for (const name of ["../face.otf", "fonts/face.otf", "c:face.otf", "a\nb.otf", "a\u007fb.otf"])
+    assert.throws(() => readFontFace(name, bytes), /name alone/);
+  assert.throws(() => readFontFace("a".repeat(252) + ".otf", bytes), /name alone/);
+  assert.equal(readFontFace("a".repeat(251) + ".otf", bytes).file.length, 255);
+  assert.throws(() => readFontFace("face.woff2", bytes), /name alone/);
+});
+
 test("a style's face takes the whole definition: registered, R2018 only, and a file once", () => {
   assert.throws(
     () => createDrawing({ fonts: [{ ...regular }] }),
@@ -163,6 +277,8 @@ test("lint refuses a face of plain data that the writers could not hold, as the 
   for (const face of [
     { ...plain, family: injected },
     { ...plain, file: "JetBrains\nMono.ttf" },
+    { ...plain, file: "JetBrainsMono.ttc" },
+    { ...plain, file: "fonts/JetBrainsMono.otf" },
     { ...plain, family: "x".repeat(128) },
     { ...plain, bold: "yes" },
     { ...plain, pitchAndFamily: 7 },

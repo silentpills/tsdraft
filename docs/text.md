@@ -78,7 +78,7 @@ const note = measureParagraph({ value: "SEE PLAN ABOVE", height: 0.125, width: 1
 ```
 
 1. Match both family and filename when present. Paths and case do not matter. Use a static,
-   regular TrueType face that permits subset embedding.
+   regular `.ttf` or `.otf` face of TrueType outlines that permits subset embedding.
 2. Build, check and write from `read` in the example. The original drawing and global font list stay
    unchanged.
 3. For PDF, pass the same bytes in `fonts` under `face.family`. An SVG viewer needs the font. A
@@ -105,8 +105,9 @@ extend past its ink and move the last word to another line. Stacks such as `\S1/
 
 ## A firm's own faces
 
-A new drawing can set its text styles in any static TrueType face, of any weight. Measure each face
-with `readFontFace` and register the list with `createDrawing({ fonts })`. R2018 only.
+A new drawing can set its text styles in any static `.ttf` or `.otf` face of TrueType outlines, of
+any weight. Measure each face with `readFontFace` and register the list with
+`createDrawing({ fonts })`. R2018 only.
 
 ```ts
 import { readFileSync } from "node:fs";
@@ -133,6 +134,18 @@ Measurements, wrapping, `toSVG` and `lint` use the face's own metrics. `toPDF` e
 given under its `fontFaceKey`: the family, with ` Bold`, ` Italic` or ` Bold Italic` after it.
 
 Install the same files beside the leading CAD app's fonts. A file it lacks plots in a stand-in.
+
+The leading CAD app sets text only in an OpenType font of TrueType outlines, its tables `glyf` and
+`loca`. `readFontFace` reads the outlines from the file's bytes, whatever its name, and refuses
+these with a `RangeError`:
+
+| File                                                                  | What to use instead                          |
+| --------------------------------------------------------------------- | -------------------------------------------- |
+| PostScript (CFF) outlines: tagged `OTTO`, or a table `CFF ` or `CFF2` | The build of the font with TrueType outlines |
+| A collection, `.ttc` or `.otc`, of several faces                      | The `.ttf` or `.otf` file of one face        |
+
+A style holds the file name as given, `.otf` included, and `toPDF` embeds a `.otf` as it does a
+`.ttf`.
 
 ### A bold run in a paragraph
 
