@@ -91,6 +91,26 @@ number**.
 | `dimensionLineweight` | The lineweight of the dimension line, its arrowheads and a leader, in millimetres.       |
 | `extensionLineweight` | The lineweight of the extension lines, in millimetres.                                   |
 
+Either lineweight may also be `"ByLayer"`, the layer's, or `"ByBlock"`, the dimension's own and the
+default.
+
+### Colors and a firm's template
+
+A firm's template sets values that tsdraft's own dimensions do not draw. CAD uses them for
+dimensions a drafter adds later.
+
+| Field                  | What it sets                                                                     |
+| ---------------------- | -------------------------------------------------------------------------------- |
+| `dimensionLineColor`   | `"ByBlock"`, the default, or `"ByLayer"`: the line, its arrowheads and a leader. |
+| `extensionLineColor`   | The same for the extension lines.                                                |
+| `textColor`            | The same for the text.                                                           |
+| `centerMark`           | `DIMCEN`, the center mark CAD adds to a radial dimension it redraws. 0 for none. |
+| `baselineSpacing`      | `DIMDLI`, the spacing of CAD's baseline dimensions.                              |
+| `fixedExtensionLength` | `DIMFXL`. Fixed-length extension lines stay off.                                 |
+| `asStandard`           | `true` gives CAD's own `Standard` style this style's values. One style at most.  |
+
+A part `"ByLayer"` draws in its layer's color or lineweight, even on a dimension with its own.
+
 ### Sizes and the scale
 
 Enter sizes as they should appear on paper. CAD stores those sizes and the scale separately and

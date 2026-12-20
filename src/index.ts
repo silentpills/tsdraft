@@ -84,6 +84,8 @@ export {
   type PointEntity,
   type PointStyle,
   type PlotStyles,
+  type StyleColor,
+  type StyleWeight,
   type PointFigure,
   type SplineOptions,
   type ControlSpline,
@@ -206,6 +208,14 @@ export { heldColor, matchedIndex, storedColor } from "./colors.ts";
 export { readAlpha, storedTransparency } from "./transparency.ts";
 
 export { toDXF, type DxfOptions } from "./dxf.ts";
+
+export {
+  SETTINGS_ANGLE_UNITS,
+  SETTINGS_KEYS,
+  SETTINGS_LENGTH_UNITS,
+  type DrawingSettings,
+  type SettingsPrecision,
+} from "./settings.ts";
 
 export { hatchPatternOf, parsePatterns, PATTERN_FILE_LENGTH } from "./patterns.ts";
 

@@ -318,6 +318,9 @@ const R12_POINTS = 'tsdraft writes no points to R12 drawings. Use DXF version "R
 const R12_DATE =
   'tsdraft writes no date to R12 drawings. Use DXF version "R2018" for a drawing that states its date';
 
+const R12_SETTINGS =
+  'tsdraft writes no settings to R12 drawings. Use DXF version "R2018" for a drawing that sets up the leading CAD app';
+
 const R12_CURVES =
   'tsdraft writes no ellipses or splines to R12 drawings. Use DXF version "R2018" for a curve';
 
@@ -2054,6 +2057,20 @@ export function layerTwinProblem(
   return `The leading CAD app keeps this ${kind} and ${JSON.stringify(other)} as two ${kind}s, but its AUDIT reports them as one duplicate name`;
 }
 
+/** Returns what is wrong with a linetype's description, of any type, or undefined. */
+export function linetypeDescriptionProblem(linetype: {
+  readonly description?: unknown;
+}): string | undefined {
+  const description = linetype.description;
+
+  if (!isString(description)) return "A linetype's description must be a string";
+  const problem = textProblem(description);
+
+  if (problem) return `its description: ${problem}`;
+
+  return description.length > 249 ? DESCRIPTION_LENGTH : undefined;
+}
+
 /**
  * Returns what is wrong with a linetype definition, or undefined when it is
  * valid. It takes values of any type so that `lint` can report a drawing built by hand
@@ -2070,13 +2087,9 @@ export function linetypeProblem(
   if (nameError) return nameError;
 
   if (builtInLinetype(name)) return BUILT_IN;
+  const descriptionError = linetypeDescriptionProblem({ description });
 
-  if (!isString(description)) return "A linetype's description must be a string";
-  const descriptionError = textProblem(description);
-
-  if (descriptionError) return `its description: ${descriptionError}`;
-
-  if (description.length > 249) return DESCRIPTION_LENGTH;
+  if (descriptionError) return descriptionError;
 
   if (!Array.isArray(pattern) || !(pattern instanceof Array)) return PATTERN_TYPE;
 
@@ -2321,6 +2334,7 @@ export const R12_ONLY = {
   curves: R12_CURVES,
   points: R12_POINTS,
   date: R12_DATE,
+  settings: R12_SETTINGS,
 } as const;
 
 export { SPLINE_DEGREE_MOST };
@@ -5382,11 +5396,44 @@ interface DimensionStyleLook {
   readonly anglePrecision?: unknown;
   readonly suppressAngleZeros?: unknown;
   readonly arcSymbol?: unknown;
+  readonly dimensionLineColor?: unknown;
+  readonly extensionLineColor?: unknown;
+  readonly textColor?: unknown;
+  readonly centerMark?: unknown;
+  readonly baselineSpacing?: unknown;
+  readonly fixedExtensionLength?: unknown;
+  readonly asStandard?: unknown;
+}
+
+/**
+ * What is wrong with a second style of a kind that gives the leading CAD app's own `Standard` its
+ * values. The rule compares two styles, so it has no type.
+ */
+export function asStandardTwice(kind: "dimension" | "leader", first: string): string {
+  return `asStandard: the ${kind} style ${JSON.stringify(first)} already gives Standard its values, and Standard can take one style's`;
+}
+
+/** What is wrong with a color a style gives a part of what it draws. */
+export const STYLE_COLOR = 'must be "ByBlock" or "ByLayer"';
+
+/** What is wrong with a lineweight a style gives a part of what it draws. */
+const STYLE_LINEWEIGHT = `${LINEWEIGHT}, or "ByLayer" or "ByBlock"`;
+
+/** Returns what is wrong with a lineweight a style gives a part, of any type, or undefined. */
+export function styleLineweightProblem(given: { readonly value?: unknown }): string | undefined {
+  const value = given.value;
+
+  return value === "ByLayer" ||
+    value === "ByBlock" ||
+    (isNumber(value) && isOneOf(LINEWEIGHTS, value))
+    ? undefined
+    : STYLE_LINEWEIGHT;
 }
 
 /**
  * Returns what is wrong with what a dimension style sets of how its dimensions look, or undefined:
- * its fraction and the fraction's height, where its text goes and its lineweights.
+ * its fraction and the fraction's height, where its text goes, the colors and lineweights of its
+ * parts and the sizes only the leading CAD app's own commands read.
  */
 export function dimensionStyleLookProblem(s: DimensionStyleLook): string | undefined {
   if (s.fraction !== undefined) {
@@ -5470,11 +5517,26 @@ export function dimensionStyleLookProblem(s: DimensionStyleLook): string | undef
     const value = s[field];
 
     if (value === undefined) continue;
+    const problem = styleLineweightProblem({ value });
 
-    if (isNumber(value) && isOneOf(LINEWEIGHTS, value)) continue;
-
-    return `${field}: ${LINEWEIGHT}`;
+    if (problem) return `${field}: ${problem}`;
   }
+
+  for (const field of ["dimensionLineColor", "extensionLineColor", "textColor"] as const) {
+    const value = s[field];
+
+    if (value !== undefined && value !== "ByBlock" && value !== "ByLayer")
+      return `${field} ${STYLE_COLOR}`;
+  }
+
+  for (const field of ["centerMark", "baselineSpacing", "fixedExtensionLength"] as const) {
+    const problem = s[field] === undefined ? undefined : notNegativeProblem(s[field]);
+
+    if (problem) return `${field}: ${problem}`;
+  }
+
+  if (s.asStandard !== undefined && !isBoolean(s.asStandard))
+    return "asStandard must be true or false";
 
   return undefined;
 }
@@ -6206,7 +6268,35 @@ export function leaderStyleProblem(style: unknown): string | undefined {
     if (problem) return `scale: ${problem}`;
   }
 
-  return leaderScaledProblem(s, s.scale === undefined ? 1 : checkedSize(s.scale));
+  const scale = s.scale === undefined ? 1 : checkedSize(s.scale);
+
+  // Sizes only the leading CAD app's own commands read, which the style holds times its scale.
+  for (const field of ["alignSpace", "breakGap"] as const) {
+    if (s[field] === undefined) continue;
+    const problem = notNegativeProblem(s[field]);
+
+    if (problem) return `${field}: ${problem}`;
+
+    if (!(Math.abs(checkedSize(s[field]) * scale) < 1e100)) {
+      return `${field}: times the scale it is ${checkedSize(s[field]) * scale}, and the leading CAD app reads only two exponent digits from DXF. Use a smaller size or scale`;
+    }
+  }
+
+  for (const field of ["textColor", "lineColor"] as const) {
+    if (s[field] !== undefined && s[field] !== "ByBlock" && s[field] !== "ByLayer")
+      return `${field} ${STYLE_COLOR}`;
+  }
+
+  if (s.lineweight !== undefined) {
+    const problem = styleLineweightProblem({ value: s.lineweight });
+
+    if (problem) return `lineweight: ${problem}`;
+  }
+
+  if (s.asStandard !== undefined && !isBoolean(s.asStandard))
+    return "asStandard must be true or false";
+
+  return leaderScaledProblem(s, scale);
 }
 
 /**

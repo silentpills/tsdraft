@@ -1135,6 +1135,13 @@ function formChecks(all: boolean, typed = all): FormChecks {
         // true, false or an object: the rule reports any other.
         textMask: LEFT,
         arcSymbol: ruled(string),
+        dimensionLineColor: ruled(string),
+        extensionLineColor: ruled(string),
+        textColor: ruled(string),
+        centerMark: ruled(number),
+        baselineSpacing: ruled(number),
+        fixedExtensionLength: ruled(number),
+        asStandard: ruled(boolean),
       },
     ),
   );
@@ -1161,6 +1168,12 @@ function formChecks(all: boolean, typed = all): FormChecks {
         blockConnection: ruled(string),
         blockScale: ruled(number),
         scale: ruled(number),
+        alignSpace: ruled(number),
+        breakGap: ruled(number),
+        textColor: ruled(string),
+        lineColor: ruled(string),
+        lineweight: ruled(numberOrName),
+        asStandard: ruled(boolean),
       },
     ),
   );
@@ -1278,6 +1291,9 @@ function formChecks(all: boolean, typed = all): FormChecks {
       fonts: LEFT,
       // lint judges them whole.
       plotStyles: LEFT,
+      // lint judges them whole, each key and value.
+      settings: LEFT,
+      continuousDescription: ruled(string),
     },
   );
 

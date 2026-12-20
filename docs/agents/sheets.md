@@ -33,7 +33,10 @@ Rules for agents who change layouts, viewports, papers, dimensions or leaders.
   arrows out. For other automatic placements `arrowRoom` refuses closed filled arrows that may
   not fit. When `textAt` is set, keep the saved `textPoint` (group 11) separate from
   `textMiddle` in the picture. Group 70 bit 128 records the placement. Write the dimension's
-  own `textMove` in `DSTYLE` group 279, including a value of zero, alongside its scale. The keys of
+  own `textMove` in `DSTYLE` group 279, including a value of zero, alongside its scale. A part a
+  style sets ByLayer, `DimensionPicture.colors` and `lineweights` -1, is written so in the picture
+  and drawn by `toSVG` in its layer's color and lineweight; a style with `asStandard` gives the
+  `Standard` record its groups, and `settings.dimensionStyle` copies them to the header. The keys of
   the handles are `dimension-style:NAME`, with A to Z in lower case, `arrowhead:NAME` for the stroke
   in an arrowhead's block, whose own handles are the block's, and `dimension-picture:WHO/PART` for
   the block of a picture and what it holds, where WHO is the dimension's id with A to Z in
@@ -51,7 +54,8 @@ Rules for agents who change layouts, viewports, papers, dimensions or leaders.
   points. A style's
   sizes are paper sizes times its `scale`, and the file holds them multiplied out with a scale of 1.
   The writers add that app's own `Standard` and the dictionary `ACAD_MLEADERSTYLE` with the first
-  style. The keys of the handles are `leader-style:NAME`, with A to Z in lower case,
+  style; a style with `asStandard` gives `Standard` its values, under `Standard`'s own handle, and
+  a leader keeps its own colors and lineweight where its style's are not ByBlock. The keys of the handles are `leader-style:NAME`, with A to Z in lower case,
   `dictionary:acad_mleaderstyle`, and `arrowhead:NAME` and `arrowhead:NAME/N` for the strokes of
   the blocks `_Open`, `_Dot` and `_None`: never change one. A leader is refused inside a block.
 - A style in architectural units, `DIMLUNIT` 4, writes feet and inches with the fraction on the

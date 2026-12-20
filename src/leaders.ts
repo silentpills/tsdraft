@@ -224,11 +224,14 @@ export function leaderAttachment(
  */
 const OWN = {
   shaft: 1 << 0,
+  lineColor: 1 << 1,
+  lineweight: 1 << 3,
   gap: 1 << 5,
   landing: 1 << 7,
   arrowSize: 1 << 9,
   textStyle: 1 << 11,
   leftAttachment: 1 << 12,
+  textColor: 1 << 15,
   textHeight: 1 << 16,
   frame: 1 << 17,
   rightAttachment: 1 << 25,
@@ -267,7 +270,7 @@ export function leaderOwnFlags(
     | "block"
     | "text"
   >,
-  style?: Pick<LeaderStyle, "direction" | "block">,
+  style?: Pick<LeaderStyle, "direction" | "block" | "lineColor" | "lineweight" | "textColor">,
 ): number {
   let flags = leaderBlock(leader, style) === undefined ? LEADER_OWN_ALWAYS : BLOCK_OWN_ALWAYS;
 
@@ -300,6 +303,14 @@ export function leaderOwnFlags(
   ) {
     flags |= OWN.vertical;
   }
+
+  // A leader holds its shafts' color and lineweight and its note's color ByBlock, as it draws, in
+  // place of a style's other value.
+  if ((style?.lineColor ?? "ByBlock") !== "ByBlock") flags |= OWN.lineColor;
+
+  if ((style?.lineweight ?? "ByBlock") !== "ByBlock") flags |= OWN.lineweight;
+
+  if ((style?.textColor ?? "ByBlock") !== "ByBlock") flags |= OWN.textColor;
 
   return flags;
 }

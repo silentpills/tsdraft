@@ -37,6 +37,7 @@ import {
   dimensionTexts,
   mtextOfLabel,
   type DimensionLabel,
+  type PartColor,
   type DimensionPicture,
 } from "../../dimensions.ts";
 import {
@@ -146,6 +147,7 @@ import type {
   ParagraphAttributeDefinition,
   Block,
   DimensionStyle,
+  StyleWeight,
   Drawing,
   Entity,
   EntityColor,
@@ -203,6 +205,7 @@ import {
 import { curveBox, ellipseData, splineData } from "./curves.ts";
 import { isNumber } from "./guards.ts";
 import { HEADER_DEFAULTS } from "./header-defaults.ts";
+import { headerValues, type DrawingSettings } from "../../settings.ts";
 import {
   LAYER_DESCRIPTION_APPLICATION,
   LAYER_DESCRIPTION_APPLICATION_HANDLE,
@@ -315,6 +318,41 @@ function pointHeader(style: PointStyle): Rec {
     PDMODE: figure + (style.circle ? 32 : 0) + (style.square ? 64 : 0),
     PDSIZE: dxfDouble(size),
   };
+}
+
+/**
+ * The header variables a drawing's settings give, as the DXF writes them: an angle in radians. The
+ * text style is a pointer, and two variables are flags, which the writer sets itself.
+ */
+function settingsHeader(settings: DrawingSettings): Rec {
+  const rec: Rec = {};
+
+  for (const { name, value } of headerValues(settings)) {
+    if (name === "$TEXTSTYLE" || name === "$LWDISPLAY" || name === "$EXTNAMES") continue;
+
+    if (!isNumber(value)) continue;
+
+    rec[name.slice(1)] = name === "$ANGBASE" ? radians(dxfDouble(value)) : dxfDouble(value);
+  }
+
+  return rec;
+}
+
+/**
+ * The header's flags with the settings' own: 0x200 clear shows lineweights, `$LWDISPLAY` 1, as
+ * the ODA converter writes the flags of a DXF that sets it, and 0x800 set allows long names,
+ * `$EXTNAMES` 1.
+ */
+function settingsFlags(flags: number, settings: DrawingSettings): number {
+  let set = flags;
+
+  if (settings.showLineweights !== undefined) {
+    set = settings.showLineweights ? set & ~0x200 : set | 0x200;
+  }
+
+  if (settings.extendedNames === true) set |= 0x800;
+
+  return set;
 }
 
 /** True for a polyline with a side that is an arc or has a width, as written. */
@@ -2701,7 +2739,7 @@ export function buildDatabase(
     ltypeContinuous,
     S.TYPE.LTYPE,
     S.LTYPE_FIELDS,
-    linetype(ltypeContinuous, "Continuous", "Solid line"),
+    linetype(ltypeContinuous, "Continuous", drawing.continuousDescription ?? "Solid line"),
   );
   linetypes.forEach((t, i) => {
     const handle = linetypeHandles[i]!;
@@ -2864,14 +2902,28 @@ export function buildDatabase(
   const ANGLE_UNITS = ["degrees", "degrees-minutes-seconds", "grads", "radians"];
   const ANGLE_ZEROS = { leading: 1, trailing: 2, both: 3 } as const;
 
-  for (const { style, handle } of dimensionStyleByName.values()) {
+  /** A style's lineweight as the file holds it: -1 ByLayer, -2 ByBlock, or hundredths of a millimetre. */
+  const styleWeight = (weight: number | StyleWeight | undefined): number | undefined =>
+    weight === undefined || weight === "ByBlock"
+      ? undefined
+      : weight === "ByLayer"
+        ? -1
+        : Math.round(weight * 100);
+
+  /**
+   * Every dimension variable a style holds, with its text style and arrowhead's block: the ones
+   * tsdraft sets, and the rest at the value the header has for it. The header holds the current
+   * style's.
+   */
+  const dimensionVariables = (style: DimensionStyle): Rec => {
     const prefix = style.prefix ?? "";
     const suffix = style.suffix ?? "";
     const tick = arrowheadRecord(style);
     const architectural = style.units === "architectural";
-    out.add(handle, S.TYPE.DIMSTYLE, S.DIMSTYLE_FIELDS, {
-      ...tableRecord(handle, dimStyleTable, style.name),
-      ...objectHead(handle, ownerRef(handle, dimStyleTable), dimensionsOf.get(handle)),
+    const dimensionWeight = styleWeight(style.dimensionLineweight);
+    const extensionWeight = styleWeight(style.extensionLineweight);
+
+    return {
       ...Object.fromEntries(S.DIMSTYLE_VARIABLES.map((name) => [name, HEADER_DEFAULTS[name]!])),
       DIMPOST: prefix === "" && suffix === "" ? "" : dwgText(`${prefix}<>${suffix}`),
       DIMSCALE: dxfDouble(style.scale ?? 1),
@@ -2910,16 +2962,20 @@ export function buildDatabase(
       // Where an arc length dimension draws the arc symbol: before its text, above it, or nowhere.
       ...(style.arcSymbol !== undefined &&
         style.arcSymbol !== "before" && { DIMARCSYM: style.arcSymbol === "above" ? 1 : 2 }),
-      ...(style.dimensionLineweight !== undefined && {
-        DIMLWD: Math.round(style.dimensionLineweight * 100),
-      }),
-      ...(style.extensionLineweight !== undefined && {
-        DIMLWE: Math.round(style.extensionLineweight * 100),
+      ...(dimensionWeight !== undefined && { DIMLWD: dimensionWeight }),
+      ...(extensionWeight !== undefined && { DIMLWE: extensionWeight }),
+      // The parts' colors ByLayer, where ByBlock is the default.
+      ...(style.dimensionLineColor === "ByLayer" && { DIMCLRD: COLOR_BY_LAYER }),
+      ...(style.extensionLineColor === "ByLayer" && { DIMCLRE: COLOR_BY_LAYER }),
+      ...(style.textColor === "ByLayer" && { DIMCLRT: COLOR_BY_LAYER }),
+      // Sizes only the leading CAD app's own commands read.
+      ...(style.centerMark !== undefined && { DIMCEN: dxfDouble(style.centerMark) }),
+      ...(style.baselineSpacing !== undefined && { DIMDLI: dxfDouble(style.baselineSpacing) }),
+      ...(style.fixedExtensionLength !== undefined && {
+        DIMFXL: dxfDouble(style.fixedExtensionLength),
       }),
       // A mask behind the text: the background, or DIMTFILLCLR.
       ...dimensionMaskVariables(style),
-      unknownBit: 0,
-      xrefBlock: NO_HARD_POINTER,
       DIMTXSTY: hardPointer(textStyleOf(style.textStyle).handle),
       DIMLDRBLK: NO_HARD_POINTER,
       DIMBLK: hardPointer(tick),
@@ -2928,6 +2984,16 @@ export function buildDatabase(
       DIMLTYPE: NO_HARD_POINTER,
       DIMLTEX1: NO_HARD_POINTER,
       DIMLTEX2: NO_HARD_POINTER,
+    };
+  };
+
+  for (const { style, handle } of dimensionStyleByName.values()) {
+    out.add(handle, S.TYPE.DIMSTYLE, S.DIMSTYLE_FIELDS, {
+      ...tableRecord(handle, dimStyleTable, style.name),
+      ...objectHead(handle, ownerRef(handle, dimStyleTable), dimensionsOf.get(handle)),
+      ...dimensionVariables(style),
+      unknownBit: 0,
+      xrefBlock: NO_HARD_POINTER,
     });
   }
 
@@ -2935,19 +3001,27 @@ export function buildDatabase(
 
   if (dimensionStyleHandles.length > 0) {
     dimensionStyleHandles.unshift(standardDimensionStyle);
+    // A style of the drawing may give Standard its values.
+    const asStandard = dimensionStyles.find((style) => style.asStandard === true);
     out.add(standardDimensionStyle, S.TYPE.DIMSTYLE, S.DIMSTYLE_FIELDS, {
       ...tableRecord(standardDimensionStyle, dimStyleTable, "Standard"),
-      ...Object.fromEntries(S.DIMSTYLE_VARIABLES.map((name) => [name, HEADER_DEFAULTS[name]!])),
+      ...(asStandard === undefined
+        ? {
+            ...Object.fromEntries(
+              S.DIMSTYLE_VARIABLES.map((name) => [name, HEADER_DEFAULTS[name]!]),
+            ),
+            DIMTXSTY: hardPointer(standardStyle),
+            DIMLDRBLK: NO_HARD_POINTER,
+            DIMBLK: NO_HARD_POINTER,
+            DIMBLK1: NO_HARD_POINTER,
+            DIMBLK2: NO_HARD_POINTER,
+            DIMLTYPE: NO_HARD_POINTER,
+            DIMLTEX1: NO_HARD_POINTER,
+            DIMLTEX2: NO_HARD_POINTER,
+          }
+        : dimensionVariables(asStandard)),
       unknownBit: 0,
       xrefBlock: NO_HARD_POINTER,
-      DIMTXSTY: hardPointer(standardStyle),
-      DIMLDRBLK: NO_HARD_POINTER,
-      DIMBLK: NO_HARD_POINTER,
-      DIMBLK1: NO_HARD_POINTER,
-      DIMBLK2: NO_HARD_POINTER,
-      DIMLTYPE: NO_HARD_POINTER,
-      DIMLTEX1: NO_HARD_POINTER,
-      DIMLTEX2: NO_HARD_POINTER,
     });
   }
 
@@ -2976,8 +3050,17 @@ export function buildDatabase(
   }
 
   if (leaderStyles.length > 0) {
+    // A style of the drawing may give Standard its values.
+    const asStandard = leaderStyles.find((style) => style.asStandard === true);
+
     const styles: { style: LeaderStyle; handle: number }[] = [
-      { style: STANDARD_LEADER_STYLE_SIZES, handle: standardLeaderStyle },
+      {
+        style:
+          asStandard === undefined
+            ? STANDARD_LEADER_STYLE_SIZES
+            : { ...asStandard, name: STANDARD_LEADER_STYLE_SIZES.name },
+        handle: standardLeaderStyle,
+      },
       ...leaderStyleByName.values(),
     ];
 
@@ -3016,9 +3099,9 @@ export function buildDatabase(
         firstAngle: 0,
         secondAngle: 0,
         leaderType: style.shaft === "curved" ? 2 : 1, // straight, or curves
-        leaderColor: COLOR_BY_BLOCK,
+        leaderColor: style.lineColor === "ByLayer" ? COLOR_BY_LAYER : COLOR_BY_BLOCK,
         leaderLinetype: hardPointer(ltypeByBlock),
-        leaderLineweight: LEADER_LINEWEIGHT_BY_BLOCK,
+        leaderLineweight: styleWeight(style.lineweight) ?? LEADER_LINEWEIGHT_BY_BLOCK,
         landingEnabled: 1,
         landingGap: dxfDouble(sizes.gap),
         doglegEnabled: 1,
@@ -3034,11 +3117,11 @@ export function buildDatabase(
         rightAttachment: attachment,
         textAngleType: 1, // level
         textAlignment: 0,
-        textColor: COLOR_BY_BLOCK,
+        textColor: style.textColor === "ByLayer" ? COLOR_BY_LAYER : COLOR_BY_BLOCK,
         textHeight: dxfDouble(sizes.textHeight),
         textFrame: style.frame === true ? 1 : 0,
         alwaysAlignLeft: 0,
-        alignSpace: dxfDouble(0.18 * scale),
+        alignSpace: dxfDouble((style.alignSpace ?? 0.18) * scale),
         block:
           styleBlock === undefined ? NO_HARD_POINTER : hardPointer(named(blockHandle(styleBlock))),
         blockColor: COLOR_BY_BLOCK,
@@ -3050,7 +3133,7 @@ export function buildDatabase(
         scale: 1,
         annotative: 0,
         propertyChanged: 0,
-        breakSize: dxfDouble(0.125 * scale),
+        breakSize: dxfDouble((style.breakGap ?? 0.125) * scale),
         // The landing meets the note at its side, or at its top or bottom.
         attachmentDirection: style.direction === "vertical" ? 1 : 0,
         topAttachment: vertical,
@@ -4078,11 +4161,14 @@ export function buildDatabase(
     const { dimension, style, picture, record } = block;
     const layer = layerOf(dimension.layer);
 
-    const head = (handle: number, lineweight: number): Rec => ({
+    const head = (handle: number, lineweight: number, color: PartColor): Rec => ({
       ...entityHead(handle, layer, BY_LAYER, lineweight, record),
-      // By block, and transparent by block, as the leading CAD app saves a picture.
-      color: { raw: 0x2000, transparency: 0x01000000 },
+      // By block, or by layer as the style says, and transparent by block, as the leading CAD app
+      // saves a picture.
+      color: { raw: color | 0x2000, transparency: 0x01000000 },
     });
+
+    const colors = picture.colors;
 
     const owned = [
       ...block.lines,
@@ -4099,18 +4185,24 @@ export function buildDatabase(
 
     // A style's lineweight, as group 370 holds it, as the index the entity head stores.
     const weight = (code: number): number =>
-      code === -2 ? LINEWEIGHT_BY_BLOCK : lineweightIndex(code / 100);
+      code === -2
+        ? LINEWEIGHT_BY_BLOCK
+        : code === -1
+          ? lineweightIndex("ByLayer")
+          : lineweightIndex(code / 100);
 
     const lines = [
-      ...picture.extensionLines.map((line) => [line, picture.lineweights.extension] as const),
+      ...picture.extensionLines.map(
+        (line) => [line, picture.lineweights.extension, colors.extension] as const,
+      ),
       ...[...picture.dimensionLines, ...picture.leader].map(
-        (line) => [line, picture.lineweights.dimension] as const,
+        (line) => [line, picture.lineweights.dimension, colors.dimension] as const,
       ),
     ];
 
-    lines.forEach(([[from, to], lineweight], n) => {
+    lines.forEach(([[from, to], lineweight, color], n) => {
       out.add(block.lines[n]!, S.TYPE.LINE, S.LINE_FIELDS, {
-        ...head(block.lines[n]!, weight(lineweight)),
+        ...head(block.lines[n]!, weight(lineweight), color),
         zIsZero: 1,
         startX: dxfDouble(from[0]),
         endX: dxfDouble(to[0]),
@@ -4122,7 +4214,7 @@ export function buildDatabase(
     });
     picture.dimensionArcs.forEach((arc, n) => {
       out.add(block.arcs[n]!, S.TYPE.ARC, S.ARC_FIELDS, {
-        ...head(block.arcs[n]!, weight(picture.lineweights.dimension)),
+        ...head(block.arcs[n]!, weight(picture.lineweights.dimension), colors.dimension),
         center: [dxfDouble(arc.center[0]), dxfDouble(arc.center[1]), 0],
         radius: dxfDouble(arc.radius),
         thickness: 0,
@@ -4138,7 +4230,7 @@ export function buildDatabase(
       if (arrowhead.kind === "solid") {
         const [left, right, tip] = arrowhead.corners;
         out.add(handle, S.TYPE.SOLID, S.SOLID_FIELDS, {
-          ...head(handle, lineweightIndex(undefined)),
+          ...head(handle, lineweightIndex(undefined), colors.dimension),
           thickness: 0,
           elevation: 0,
           corner1: xy(left),
@@ -4154,7 +4246,7 @@ export function buildDatabase(
       const scale = dxfDouble(arrowhead.scale);
 
       const rec: Rec = {
-        ...head(handle, weight(picture.lineweights.dimension)),
+        ...head(handle, weight(picture.lineweights.dimension), colors.dimension),
         insertion: [...xy(arrowhead.at), 0],
         scaleFlags: scale === 1 ? 3 : 0,
         rotation: radians(dxfDouble(arrowhead.rotation)),
@@ -4180,7 +4272,7 @@ export function buildDatabase(
       // The leading CAD app works out the box of the text again when it draws it: this is near it.
       const extents = { height, width: capped(dxfDouble(picture.textWidth)) };
       out.add(handle, S.TYPE.MTEXT, S.MTEXT_FIELDS, {
-        ...head(handle, lineweightIndex(undefined)),
+        ...head(handle, lineweightIndex(undefined), colors.text),
         insertion,
         extrusion: [0, 0, 1],
         xAxis,
@@ -4512,9 +4604,22 @@ export function buildDatabase(
   const day = drawing.date === undefined ? undefined : julianDay(drawing.date);
   const date: JulianDate = day === undefined ? FIXED_DATE : { day, ms: 0 };
 
+  const settings = drawing.settings ?? {};
+
+  const current =
+    settings.dimensionStyle === undefined
+      ? undefined
+      : dimensionStyleByName.get(autocadFold(settings.dimensionStyle))?.style;
+
   const header: Rec = {
     ...HEADER_DEFAULTS,
-    flags: num(HEADER_DEFAULTS, "flags") | XEDIT_OFF,
+    // The current dimension style's variables, as the leading CAD app holds them.
+    ...(current !== undefined &&
+      Object.fromEntries(
+        Object.entries(dimensionVariables(current)).filter(([name]) => name in HEADER_DEFAULTS),
+      )),
+    ...settingsHeader(settings),
+    flags: settingsFlags(num(HEADER_DEFAULTS, "flags") | XEDIT_OFF, settings),
     TDCREATE_day: date.day,
     TDCREATE_ms: date.ms,
     TDUPDATE_day: date.day,
@@ -4523,10 +4628,15 @@ export function buildDatabase(
     LTSCALE: dxfDouble(drawing.linetypeScale ?? 1),
     ...(drawing.pointStyle && pointHeader(drawing.pointStyle)),
     CLAYER: hardPointer(layerZero),
-    TEXTSTYLE: hardPointer(standardStyle),
+    TEXTSTYLE: hardPointer(textStyleOf(settings.textStyle).handle),
     CELTYPE: hardPointer(ltypeContinuous),
     CMATERIAL: NO_HARD_POINTER,
-    DIMSTYLE: dimensionStyles.length > 0 ? hardPointer(standardDimensionStyle) : NO_HARD_POINTER,
+    DIMSTYLE:
+      current !== undefined
+        ? hardPointer(dimensionStyleOf(current.name).handle)
+        : dimensionStyles.length > 0
+          ? hardPointer(standardDimensionStyle)
+          : NO_HARD_POINTER,
     CMLSTYLE: NO_HARD_POINTER,
     PUCSNAME: NO_HARD_POINTER,
     PUCSORTHOREF: NO_HARD_POINTER,
@@ -4536,9 +4646,9 @@ export function buildDatabase(
     UCSBASE: NO_HARD_POINTER,
     EXTMIN: extents.min,
     EXTMAX: extents.max,
-    DIMTXSTY: hardPointer(standardStyle),
+    DIMTXSTY: hardPointer(textStyleOf(current?.textStyle).handle),
     DIMLDRBLK: NO_HARD_POINTER,
-    DIMBLK: NO_HARD_POINTER,
+    DIMBLK: current === undefined ? NO_HARD_POINTER : hardPointer(arrowheadRecord(current)),
     DIMBLK1: NO_HARD_POINTER,
     DIMBLK2: NO_HARD_POINTER,
     DIMLTYPE: NO_HARD_POINTER,
@@ -4561,7 +4671,9 @@ export function buildDatabase(
     plotStyleDictionary: namedStyles ? hardPointer(plotStyleDictionary) : NO_HARD_POINTER,
     // Without the flag 0x2000 of PSTYLEMODE, the drawing plots with named plot styles.
     ...(namedStyles &&
-      isNumber(HEADER_DEFAULTS.flags) && { flags: HEADER_DEFAULTS.flags & ~0x2000 }),
+      isNumber(HEADER_DEFAULTS.flags) && {
+        flags: settingsFlags(HEADER_DEFAULTS.flags & ~0x2000, settings),
+      }),
     materialDictionary: NO_HARD_POINTER,
     colorDictionary: NO_HARD_POINTER,
     visualStyleDictionary: NO_HARD_POINTER,

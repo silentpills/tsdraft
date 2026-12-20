@@ -85,6 +85,7 @@ import {
 } from "./papers.ts";
 import { BUILT_IN_LINETYPES, builtInLinetype, libraryLinetype } from "./linetypes.ts";
 import { DATE_FORM, dateProblem } from "./dates.ts";
+import { settingsProblems, type DrawingSettings } from "./settings.ts";
 import { arcsAlong, cloud, donut, MAX_CLOUD_ARCS, rounded } from "./polylines.ts";
 import {
   edgeLoopProblems,
@@ -157,6 +158,8 @@ import {
   layerStateProblem,
   lineweightProblem,
   linetypeNameProblem,
+  asStandardTwice,
+  linetypeDescriptionProblem,
   linetypeProblem,
   marksProblem,
   linetypeScaleProblem,
@@ -1592,7 +1595,38 @@ export interface LeaderStyle {
    * unit of the sizes is. Defaults to 1.
    */
   readonly scale?: number;
+  /**
+   * The spacing the leading CAD app's MLEADERALIGN offers between aligned leaders, 0 or more,
+   * times `scale`. Defaults to 0.18.
+   */
+  readonly alignSpace?: number;
+  /** The size of a break the leading CAD app's DIMBREAK makes in a shaft, times `scale`. Defaults to 0.125. */
+  readonly breakGap?: number;
+  /**
+   * The color of the note: `"ByBlock"`, the default, or `"ByLayer"`. It is the style's, for a leader
+   * drawn in the leading CAD app: each leader tsdraft draws holds its own, ByBlock, and draws in its
+   * own color, as it does its shafts' color and lineweight.
+   */
+  readonly textColor?: StyleColor;
+  /** The color of the shafts and the landing, as `textColor` gives the note's. */
+  readonly lineColor?: StyleColor;
+  /** The lineweight of the shafts and the landing, one of `Lineweight`, `"ByLayer"` or `"ByBlock"`. */
+  readonly lineweight?: number | StyleWeight;
+  /**
+   * True to give the leading CAD app's own `Standard` leader style this style's values as well, as
+   * a firm's template does. One style of a drawing at most. No leader is drawn in `Standard`.
+   */
+  readonly asStandard?: boolean;
 }
+
+/**
+ * The color a style gives a part of what it draws: `"ByBlock"`, the color of the dimension or the
+ * leader itself, or `"ByLayer"`, its layer's.
+ */
+export type StyleColor = "ByBlock" | "ByLayer";
+
+/** A lineweight a style gives a part of what it draws by where it is: its layer's or its own. */
+export type StyleWeight = "ByBlock" | "ByLayer";
 
 /**
  * A dimension style: how the dimensions that name it are drawn and how they write what they
@@ -1677,11 +1711,39 @@ export interface DimensionStyle {
   readonly textMove?: (typeof DIMENSION_TEXT_MOVES)[number];
   /**
    * In millimetres, one of `Lineweight`: how heavy the dimension line, its arrowheads and ticks
-   * and a leader to its text plot. Defaults to the dimension's own.
+   * and a leader to its text plot. `"ByLayer"` takes the layer's, and `"ByBlock"`, the default,
+   * the dimension's own.
    */
-  readonly dimensionLineweight?: number;
+  readonly dimensionLineweight?: number | StyleWeight;
   /** The same for the extension lines. Defaults to the dimension's own. */
-  readonly extensionLineweight?: number;
+  readonly extensionLineweight?: number | StyleWeight;
+  /**
+   * The color of the dimension line, its arrowheads and a leader to its text: `"ByBlock"`, the
+   * default, the dimension's own, or `"ByLayer"`, its layer's, `DIMCLRD`.
+   */
+  readonly dimensionLineColor?: StyleColor;
+  /** The same for the extension lines, `DIMCLRE`. */
+  readonly extensionLineColor?: StyleColor;
+  /** The same for the text, `DIMCLRT`. */
+  readonly textColor?: StyleColor;
+  /**
+   * The size of the center mark the leading CAD app draws on a radius or diameter dimension when
+   * it draws one anew, `DIMCEN`, or 0 for none. tsdraft's picture draws none. Defaults to the
+   * leading CAD app's 0.09.
+   */
+  readonly centerMark?: number;
+  /** How far apart the leading CAD app's baseline dimensions are, `DIMDLI`. Defaults to its 0.38. */
+  readonly baselineSpacing?: number;
+  /**
+   * The length of an extension line when the leading CAD app's fixed-length extension lines are
+   * turned on, `DIMFXL`. tsdraft leaves them off. Defaults to its 1.
+   */
+  readonly fixedExtensionLength?: number;
+  /**
+   * True to give the leading CAD app's own `Standard` dimension style this style's values as well,
+   * as a firm's template does. One style of a drawing at most. No dimension is drawn in `Standard`.
+   */
+  readonly asStandard?: boolean;
   /**
    * How the text of a radius, a diameter or a jogged radius dimension reads: `"aligned"` along its
    * line, the default, or level, `"horizontal"`: on a short level landing outside a circle, and
@@ -1913,6 +1975,8 @@ export interface Drawing {
   readonly entities: readonly Entity[];
   /** Linetypes beyond `Continuous`, `ByLayer` and `ByBlock`, which every drawing has. */
   readonly linetypes?: readonly Linetype[];
+  /** The description of `Continuous`, which every drawing has. Defaults to `"Solid line"`. */
+  readonly continuousDescription?: string;
   /** The global linetype scale, `$LTSCALE`, which multiplies every pattern. Defaults to 1. */
   readonly linetypeScale?: number;
   /** Text styles beyond `Standard`, which every drawing has. */
@@ -1967,6 +2031,11 @@ export interface Drawing {
    * and each layout with `"monochrome.ctb"`.
    */
   readonly plotStyles?: PlotStyles;
+  /**
+   * What the leading CAD app sets up for whoever opens the drawing: how it shows lengths and
+   * angles, the current styles and switches of its display. None changes what tsdraft draws.
+   */
+  readonly settings?: DrawingSettings;
 }
 
 /**
@@ -2104,6 +2173,14 @@ export interface DrawingOptions<
    * named plot styles of a drawing that plots with them. R2018 only.
    */
   readonly plotStyles?: PlotStyles;
+  /**
+   * What the leading CAD app sets up for whoever opens the drawing, as a CAD standard gives it:
+   * `{ lengthUnits: "decimal", angleUnits: "surveyors", textStyle: "NOTES" }`. A style it names is
+   * one the drawing defines. R2018 only.
+   */
+  readonly settings?: DrawingSettings;
+  /** The description of the linetype `Continuous`. Defaults to `"Solid line"`. R2018 only. */
+  readonly continuousDescription?: string;
 }
 
 /**
@@ -3213,10 +3290,27 @@ export interface DimensionStyleDefinition<
   readonly textFit?: (typeof DIMENSION_TEXT_FITS)[number];
   /** How linear and aligned dimensions move text. Defaults to "line", or "leader" for the shorthand. */
   readonly textMove?: (typeof DIMENSION_TEXT_MOVES)[number];
-  /** The lineweight of the dimension line and its arrowheads, in millimetres, one of `Lineweight`. */
-  readonly dimensionLineweight?: number;
-  /** The lineweight of the extension lines, in millimetres, one of `Lineweight`. */
-  readonly extensionLineweight?: number;
+  /**
+   * The lineweight of the dimension line and its arrowheads, in millimetres, one of `Lineweight`,
+   * or `"ByLayer"` for its layer's. Defaults to the dimension's own.
+   */
+  readonly dimensionLineweight?: number | StyleWeight;
+  /** The lineweight of the extension lines, as `dimensionLineweight` gives the dimension line's. */
+  readonly extensionLineweight?: number | StyleWeight;
+  /** The color of the dimension line and its arrowheads: `"ByBlock"`, the default, or `"ByLayer"`. */
+  readonly dimensionLineColor?: StyleColor;
+  /** The color of the extension lines: `"ByBlock"`, the default, or `"ByLayer"`. */
+  readonly extensionLineColor?: StyleColor;
+  /** The color of the text: `"ByBlock"`, the default, or `"ByLayer"`. */
+  readonly textColor?: StyleColor;
+  /** The center mark the leading CAD app draws on a radial dimension it draws anew, 0 for none. */
+  readonly centerMark?: number;
+  /** How far apart the leading CAD app's baseline dimensions are. */
+  readonly baselineSpacing?: number;
+  /** The length of the leading CAD app's fixed-length extension lines, which stay off. */
+  readonly fixedExtensionLength?: number;
+  /** True to give the leading CAD app's own `Standard` style this style's values as well. */
+  readonly asStandard?: boolean;
   /** A radial dimension's text `"aligned"` along its line, the default, or `"horizontal"`. */
   readonly radialText?: (typeof DIMENSION_RADIAL_TEXTS)[number];
   /** The angle of a jogged radius dimension's jog to its line, in degrees from 5 to 90. Defaults to 45. */
@@ -3491,6 +3585,18 @@ export interface LeaderStyleDefinition<
   readonly blockScale?: number;
   /** What every size is multiplied by, greater than 0. Defaults to 1. */
   readonly scale?: LeaderScale<SC>;
+  /** The spacing the leading CAD app's MLEADERALIGN offers, 0 or more. Defaults to 0.18. */
+  readonly alignSpace?: number;
+  /** The size of a break the leading CAD app's DIMBREAK makes, 0 or more. Defaults to 0.125. */
+  readonly breakGap?: number;
+  /** The color of the note of a new leader: `"ByBlock"`, the default, or `"ByLayer"`. */
+  readonly textColor?: StyleColor;
+  /** The color of the shafts and landing of a new leader: `"ByBlock"`, the default, or `"ByLayer"`. */
+  readonly lineColor?: StyleColor;
+  /** The lineweight of the shafts of a new leader, in millimetres, `"ByLayer"` or `"ByBlock"`, the default. */
+  readonly lineweight?: number | StyleWeight;
+  /** True to give the leading CAD app's own `Standard` leader style this style's values as well. */
+  readonly asStandard?: boolean;
 }
 
 /**
@@ -4159,6 +4265,8 @@ export class DrawingBuilder<
   readonly #pointStyle: PointStyle | undefined;
   /** The day `createDrawing({ date })` gives, as YYYY-MM-DD. */
   readonly #date: string | undefined;
+  readonly #settings: DrawingSettings | undefined;
+  readonly #continuous: string | undefined;
   /** The faces `createDrawing({ fonts })` registers, which a text style names by its file. */
   readonly #fonts: readonly TextFont[] = [];
   /** The plot style table and named styles `createDrawing({ plotStyles })` gives. */
@@ -4273,6 +4381,32 @@ export class DrawingBuilder<
     }
 
     this.#date = isString(date) ? date : undefined;
+    const settings: unknown = options.settings;
+
+    if (settings !== undefined) {
+      if (dxf === "R12") throw new Error(`settings: ${R12_ONLY.settings}`);
+      const [problem] = settingsProblems({ settings });
+
+      if (problem) throw new Error(problem);
+      // A copy of the settings given, so that a later change to the object changes nothing here.
+      // SAFETY: `settingsProblems` has found each key a setting and each value of its type.
+      const given = settings as DrawingSettings;
+      this.#settings = Object.fromEntries(
+        Object.entries(given).filter(([, value]) => value !== undefined),
+      );
+    }
+
+    const continuous: unknown = options.continuousDescription;
+
+    if (continuous !== undefined) {
+      if (dxf === "R12") throw new Error(`continuousDescription: ${R12_ONLY.linetypes}`);
+      const problem = linetypeDescriptionProblem({ description: continuous });
+
+      if (problem) throw new Error(`continuousDescription: ${problem}`);
+      // SAFETY: `linetypeDescriptionProblem` has found it a string.
+      this.#continuous = continuous as string;
+    }
+
     const pointStyle = options.pointStyle;
 
     if (pointStyle !== undefined) {
@@ -6706,6 +6840,12 @@ export class DrawingBuilder<
       fail("duplicate-dimension-style", dimensionStyleTwinProblem(named, first)!);
     }
 
+    if (definition.asStandard === true) {
+      const other = [...this.#dimensionStyles.values()].find((style) => style.asStandard);
+
+      if (other) fail("dimension-style", asStandardTwice("dimension", other.name));
+    }
+
     let textStyle: string | undefined;
 
     if (definition.textStyle !== undefined && !isStandardTextStyle(definition.textStyle)) {
@@ -6793,9 +6933,11 @@ export class DrawingBuilder<
 
     if (textMove !== undefined) stored.textMove = textMove;
 
-    if (dimensionLineweight !== undefined) stored.dimensionLineweight = dimensionLineweight;
+    if (dimensionLineweight !== undefined && dimensionLineweight !== "ByBlock")
+      stored.dimensionLineweight = dimensionLineweight;
 
-    if (extensionLineweight !== undefined) stored.extensionLineweight = extensionLineweight;
+    if (extensionLineweight !== undefined && extensionLineweight !== "ByBlock")
+      stored.extensionLineweight = extensionLineweight;
 
     if (radialText !== undefined && radialText !== "aligned") stored.radialText = radialText;
 
@@ -6814,6 +6956,23 @@ export class DrawingBuilder<
     }
 
     if (arcSymbol !== undefined && arcSymbol !== "before") stored.arcSymbol = arcSymbol;
+    const { dimensionLineColor, extensionLineColor, textColor } = definition;
+
+    if (dimensionLineColor === "ByLayer") stored.dimensionLineColor = dimensionLineColor;
+
+    if (extensionLineColor === "ByLayer") stored.extensionLineColor = extensionLineColor;
+
+    if (textColor === "ByLayer") stored.textColor = textColor;
+    const { centerMark, baselineSpacing, fixedExtensionLength } = definition;
+
+    if (centerMark !== undefined) stored.centerMark = centerMark;
+
+    if (baselineSpacing !== undefined) stored.baselineSpacing = baselineSpacing;
+
+    if (fixedExtensionLength !== undefined) stored.fixedExtensionLength = fixedExtensionLength;
+
+    if (definition.asStandard === true) stored.asStandard = true;
+
     // SAFETY: it holds each field a dimension style must have, set above.
     this.#dimensionStyles.set(layerKey(named), stored as DimensionStyle);
     this.#dimensionStylesAudited.set(layerAuditKey(named), named);
@@ -7506,6 +7665,13 @@ export class DrawingBuilder<
     const first = this.#leaderStylesAudited.get(layerAuditKey(named));
 
     if (first !== undefined) fail("duplicate-leader-style", leaderStyleTwinProblem(named, first)!);
+
+    if (definition.asStandard === true) {
+      const other = [...this.#leaderStyles.values()].find((style) => style.asStandard);
+
+      if (other) fail("leader-style", asStandardTwice("leader", other.name));
+    }
+
     let textStyle: string | undefined;
 
     if (definition.textStyle !== undefined && !isStandardTextStyle(definition.textStyle)) {
@@ -7589,6 +7755,19 @@ export class DrawingBuilder<
       stored.blockScale = definition.blockScale;
 
     if (scale !== 1) stored.scale = scale;
+    const { alignSpace, breakGap, textColor, lineColor, lineweight } = definition;
+
+    if (alignSpace !== undefined) stored.alignSpace = alignSpace;
+
+    if (breakGap !== undefined) stored.breakGap = breakGap;
+
+    if (textColor === "ByLayer") stored.textColor = textColor;
+
+    if (lineColor === "ByLayer") stored.lineColor = lineColor;
+
+    if (lineweight !== undefined && lineweight !== "ByBlock") stored.lineweight = lineweight;
+
+    if (definition.asStandard === true) stored.asStandard = true;
     // SAFETY: it holds each field a leader style must have, set above.
     this.#leaderStyles.set(layerKey(named), stored as LeaderStyle);
     this.#leaderStylesAudited.set(layerAuditKey(named), named);
@@ -9097,6 +9276,11 @@ export class DrawingBuilder<
     if (this.#fonts.length > 0) drawing = { ...drawing, fonts: this.#fonts };
 
     if (this.#plotStyles) drawing = { ...drawing, plotStyles: this.#plotStyles };
+
+    if (this.#settings) drawing = { ...drawing, settings: { ...this.#settings } };
+
+    if (this.#continuous !== undefined)
+      drawing = { ...drawing, continuousDescription: this.#continuous };
 
     return drawing;
   }

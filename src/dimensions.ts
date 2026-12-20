@@ -8,6 +8,8 @@ import type {
   OrdinateDimension,
   DiameterDimension,
   DimensionStyle,
+  StyleColor,
+  StyleWeight,
   Drawing,
   JoggedRadiusDimension,
   LinearDimension,
@@ -589,7 +591,19 @@ export interface DimensionPicture {
    * lines, as group 370 holds it: -2 ByBlock, or hundredths of a millimetre.
    */
   readonly lineweights: { readonly dimension: number; readonly extension: number };
+  /**
+   * The color of the dimension line, its arrowheads and its leader, of the extension lines and of
+   * the text, as group 62 holds it: 0 ByBlock, or 256 ByLayer.
+   */
+  readonly colors: {
+    readonly dimension: PartColor;
+    readonly extension: PartColor;
+    readonly text: PartColor;
+  };
 }
+
+/** A part's color as group 62 holds it: 0 ByBlock, or 256 ByLayer. */
+export type PartColor = 0 | 256;
 
 /** A piece of an arc: its center, its radius, and the degrees it runs counterclockwise between. */
 export interface DimensionArc {
@@ -615,11 +629,30 @@ export function dimensionArcPoints(arc: DimensionArc): Point[] {
   return out;
 }
 
-/** A style's lineweight as group 370 holds it: ByBlock where it gives none. */
-function lineweightCode(weight: number | undefined): number {
-  if (weight === undefined) return -2;
+/** A style's lineweight as group 370 holds it: -1 ByLayer, and -2 ByBlock where it gives none. */
+function lineweightCode(weight: number | StyleWeight | undefined): number {
+  if (weight === undefined || weight === "ByBlock") return -2;
+
+  if (weight === "ByLayer") return -1;
 
   return Math.round(weight * 100);
+}
+
+/** What a style gives each part of a picture: its lineweights and its colors. */
+function partLooks(style: DimensionStyle): Pick<DimensionPicture, "lineweights" | "colors"> {
+  const color = (given: StyleColor | undefined): PartColor => (given === "ByLayer" ? 256 : 0);
+
+  return {
+    lineweights: {
+      dimension: lineweightCode(style.dimensionLineweight),
+      extension: lineweightCode(style.extensionLineweight),
+    },
+    colors: {
+      dimension: color(style.dimensionLineColor),
+      extension: color(style.extensionLineColor),
+      text: color(style.textColor),
+    },
+  };
 }
 
 /** The font of a dimension's text style, `Standard` where it has none, as its text is laid out. */
@@ -1330,10 +1363,7 @@ function pictureAtStyle(
       belowMiddle && {
         below: { label: label(belowText!, belowMiddle, belowLayout), middle: belowMiddle },
       }),
-    lineweights: {
-      dimension: lineweightCode(style.dimensionLineweight),
-      extension: lineweightCode(style.extensionLineweight),
-    },
+    ...partLooks(style),
   };
 }
 
@@ -1518,10 +1548,7 @@ function ordinatePicture(
       belowMiddle && {
         below: { label: label(belowText!, belowMiddle, belowLayout), middle: belowMiddle },
       }),
-    lineweights: {
-      dimension: lineweightCode(style.dimensionLineweight),
-      extension: lineweightCode(style.extensionLineweight),
-    },
+    ...partLooks(style),
   };
 }
 
@@ -1820,10 +1847,7 @@ function radialPicture(
       belowMiddle && {
         below: { label: label(belowText!, belowMiddle, belowLayout), middle: belowMiddle },
       }),
-    lineweights: {
-      dimension: lineweightCode(style.dimensionLineweight),
-      extension: lineweightCode(style.extensionLineweight),
-    },
+    ...partLooks(style),
   };
 }
 
@@ -2157,10 +2181,7 @@ function angularPicture(
     textMiddle,
     textPoint: textMiddle,
     textWidth,
-    lineweights: {
-      dimension: lineweightCode(style.dimensionLineweight),
-      extension: lineweightCode(style.extensionLineweight),
-    },
+    ...partLooks(style),
   };
 }
 
@@ -2608,10 +2629,7 @@ function arcLengthPicture(
     textMiddle,
     textPoint: textMiddle,
     textWidth,
-    lineweights: {
-      dimension: lineweightCode(style.dimensionLineweight),
-      extension: lineweightCode(style.extensionLineweight),
-    },
+    ...partLooks(style),
   };
 }
 

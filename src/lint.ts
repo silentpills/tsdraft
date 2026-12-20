@@ -1,4 +1,12 @@
-import { isBoolean, isNumber, isObjectOrArray, isRecord, isString } from "./guards.ts";
+import {
+  isBoolean,
+  isNumber,
+  isObjectOrArray,
+  isPlainRecord,
+  isRecord,
+  isString,
+} from "./guards.ts";
+import { settingsProblems } from "./settings.ts";
 import { entityColorProblem } from "./colors.ts";
 import { entityTransparencyProblem } from "./transparency.ts";
 import {
@@ -155,6 +163,7 @@ import {
   isStandardDimensionStyle,
   isStandardLeaderStyle,
   isStandardTextStyle,
+  asStandardTwice,
   LEADER_IN_BLOCK,
   leaderOwnProblem,
   leaderShaftsProblem,
@@ -185,6 +194,7 @@ import {
   layoutTwinProblem,
   lineweightProblem,
   linetypeNameProblem,
+  linetypeDescriptionProblem,
   linetypeProblem,
   marksProblem,
   linetypeScaleProblem,
@@ -1054,6 +1064,19 @@ export function lintWithin(drawing: Drawing, options: LintOptions, most: number)
     out.push({ rule: "format", severity: "error", message, item: "date" });
   }
 
+  const continuous: unknown = drawing.continuousDescription;
+
+  if (continuous !== undefined) {
+    const problem = r12
+      ? R12_ONLY.linetypes
+      : linetypeDescriptionProblem({ description: continuous });
+
+    if (problem) {
+      const message = `continuousDescription: ${problem}`;
+      out.push({ rule: "linetype", severity: "error", message, item: "continuousDescription" });
+    }
+  }
+
   const pointStyle: unknown = drawing.pointStyle;
 
   if (pointStyle !== undefined) {
@@ -1667,6 +1690,9 @@ export function lintWithin(drawing: Drawing, options: LintOptions, most: number)
   // whatever else is wrong with it, and only one with nothing wrong is measured with.
   const dimensionStyleNames = new Set<string>();
   const dimensionStyles = new Map<string, DimensionStyle>();
+  // The style that gives the leading CAD app's own `Standard` its values, of each kind.
+  let asStandardDimension: string | undefined;
+  let asStandardLeader: string | undefined;
   const dimensionStylesAudited = new Map<string, string>();
   const arrowheadBlocks = new Set<string>();
   each(
@@ -1712,6 +1738,13 @@ export function lintWithin(drawing: Drawing, options: LintOptions, most: number)
       }
 
       dimensionStylesAudited.set(auditKey, style.name);
+
+      if (style.asStandard === true) {
+        if (asStandardDimension !== undefined) {
+          error("dimension-style", asStandardTwice("dimension", asStandardDimension));
+        } else asStandardDimension = style.name;
+      }
+
       const key = layerKey(style.name);
       dimensionStyleNames.add(key);
       const textStyle: unknown = style.textStyle;
@@ -1931,6 +1964,13 @@ export function lintWithin(drawing: Drawing, options: LintOptions, most: number)
       }
 
       leaderStylesAudited.set(auditKey, style.name);
+
+      if (style.asStandard === true) {
+        if (asStandardLeader !== undefined) {
+          error("leader-style", asStandardTwice("leader", asStandardLeader));
+        } else asStandardLeader = style.name;
+      }
+
       const key = layerKey(style.name);
       leaderStyleNames.set(key, style);
       const textStyle: unknown = style.textStyle;
@@ -1971,6 +2011,10 @@ export function lintWithin(drawing: Drawing, options: LintOptions, most: number)
       if (!problem && lettered) leaderStyles.set(key, style);
     },
   );
+  lintSettings(drawing, r12, out, {
+    textStyle: (name) => isStandardTextStyle(name) || textStyles.has(layerKey(name)),
+    dimensionStyle: (name) => dimensionStyleNames.has(layerKey(name)),
+  });
   // Table style names are compared as leader style names are, and only a style with nothing wrong
   // with it is drawn with.
   const tableStyleNames = new Set<string>();
@@ -4576,4 +4620,63 @@ function same(a: Point, b: Point): boolean {
 
 function sameWritten(a: Point, b: Point): boolean {
   return written(a[0]) === written(b[0]) && written(a[1]) === written(b[1]);
+}
+
+/**
+ * Reports what is wrong with a drawing's settings: a key that is no setting, a value of the wrong
+ * type or range, and a style it names that the drawing does not have, whose name each check is
+ * given. A long name is looked up only when no longer than a name of the file can be.
+ */
+function lintSettings(
+  drawing: { readonly settings?: unknown },
+  r12: boolean,
+  out: Diagnostic[],
+  has: {
+    readonly textStyle: (name: string) => boolean;
+    readonly dimensionStyle: (name: string) => boolean;
+  },
+): void {
+  const settings = drawing.settings;
+
+  if (settings === undefined) return;
+
+  if (r12) {
+    out.push({
+      rule: "format",
+      severity: "error",
+      message: `settings: ${R12_ONLY.settings}`,
+      item: "settings",
+    });
+
+    return;
+  }
+
+  const problems = settingsProblems(drawing);
+
+  for (const message of problems)
+    out.push({ rule: "format", severity: "error", message, item: "settings" });
+
+  if (problems.length > 0 || !isPlainRecord(settings)) return;
+  const { textStyle, dimensionStyle } = settings;
+
+  if (isString(textStyle) && (textStyle.length > KEYED || !has.textStyle(textStyle))) {
+    out.push({
+      rule: "undefined-text-style",
+      severity: "error",
+      message: `settings.textStyle: Text style ${shown(textStyle)} is not defined. The header holds the current text style by its name, which would lead to no style`,
+      textStyle,
+    });
+  }
+
+  if (
+    isString(dimensionStyle) &&
+    (dimensionStyle.length > KEYED || !has.dimensionStyle(dimensionStyle))
+  ) {
+    out.push({
+      rule: "undefined-dimension-style",
+      severity: "error",
+      message: `settings.dimensionStyle: Dimension style ${shown(dimensionStyle)} is not defined. The header holds the current dimension style by its name, which would lead to no style`,
+      dimensionStyle,
+    });
+  }
 }

@@ -58,7 +58,15 @@ any leader that uses it. Every leader names a style.
 | `block`              | A block of the drawing its leaders hold in place of a note.                                       |
 | `blockConnection`    | How the block meets the landing: `"extents"`, the default, or `"insertion"`.                      |
 | `blockScale`         | What the block is scaled by, times `scale`. 1 unless given.                                       |
+| `alignSpace`         | The spacing CAD's MLEADERALIGN offers, times `scale`. 0.18 unless given.                          |
+| `breakGap`           | The size of a break CAD's DIMBREAK makes, times `scale`. 0.125 unless given.                      |
+| `textColor`          | `"ByBlock"`, the default, or `"ByLayer"`: the note of a leader drawn in CAD.                      |
+| `lineColor`          | The same for the shafts and landing.                                                              |
+| `lineweight`         | The shafts' lineweight in millimetres, `"ByLayer"` or `"ByBlock"`, the default.                   |
+| `asStandard`         | `true` gives CAD's own `Standard` style this style's values. One style at most.                   |
 | `scale`              | What every size above is multiplied by. 1 unless given.                                           |
+
+A leader tsdraft draws keeps its own colors and lineweight, ByBlock, whatever its style gives.
 
 ### Attach the landing
 

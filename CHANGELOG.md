@@ -58,6 +58,22 @@ styles. If you handle every `LintRule`, add `"plot-style"`.
 - State the day a drawing was created and updated with `createDrawing({ date: "2026-12-20" })`:
   `$TDCREATE`, `$TDUCREATE`, `$TDUPDATE` and `$TDUUPDATE` in DXF, and the DWG header's dates.
   Without it, a DXF states none and a DWG 1 January 2000 as before.
+- Set up the leading CAD app as a firm's standard does with `createDrawing({ settings })`: how it
+  shows lengths and angles (`$LUNITS`, `$LUPREC`, `$AUNITS` with surveyor's units, `$AUPREC`,
+  `$ANGBASE`, `$ANGDIR`), `$PLINEGEN`, `$LWDISPLAY`, `$PSLTSCALE`, `$CELTSCALE`, the current
+  text style and height (`$TEXTSTYLE`, `$TEXTSIZE`), the current dimension style (`$DIMSTYLE`,
+  with the style's dimension variables in the header), `$MIRRTEXT`, `$FILLMODE`, `$ATTMODE`,
+  `$VISRETAIN`, `$EXTNAMES` and `$PROXYGRAPHICS`, in DXF and DWG. A value that would change what
+  tsdraft draws is refused. See [Settings](docs/format.md#settings).
+- Give a dimension style the values a firm's template sets: `dimensionLineColor`,
+  `extensionLineColor` and `textColor` ByLayer, `dimensionLineweight` and `extensionLineweight`
+  ByLayer, and `centerMark`, `baselineSpacing` and `fixedExtensionLength`. The picture, `toSVG`
+  and `toPDF` draw a part ByLayer in its layer's color and lineweight.
+- Give a leader style `alignSpace`, `breakGap`, `textColor`, `lineColor` and `lineweight`. A
+  leader tsdraft draws holds its own colors and lineweight, ByBlock, in place of its style's.
+- `asStandard: true` on one dimension style and one leader style gives the leading CAD app's own
+  `Standard` style of each kind that style's values.
+- `createDrawing({ continuousDescription: "" })` sets the description of `Continuous`.
 - The DWG reader and editor decode an entity that has a plot style of its own. In a DWG of 2007
   or later its plot style flags follow its shadow flags. They were read before its material flags.
 

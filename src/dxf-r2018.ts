@@ -38,6 +38,7 @@ import {
   type DimensionLabel,
   type DimensionPlace,
   type DimensionPicture,
+  type PartColor,
   type DimensionPictureHandles,
   type Dimension,
   isDimension,
@@ -48,6 +49,7 @@ import type {
   ParagraphAttributeDefinition,
   Block,
   DimensionStyle,
+  StyleWeight,
   Drawing,
   Entity,
   EntityColor,
@@ -166,6 +168,7 @@ import {
   type PaperInfo,
 } from "./papers.ts";
 import { fontInfo, STANDARD_TEXT_STYLE } from "./fonts.ts";
+import { headerValues } from "./settings.ts";
 import { faceOfFile, storedPitchAndFamily } from "./text-font.ts";
 import {
   LAYER_DESCRIPTION_APPLICATION,
@@ -219,7 +222,7 @@ import { entityLinetype, layerLinetype, lineweightCode, patternLength } from "./
 import { idKey, isStandardTextStyle, shown, TEXT_ALIGNS, TEXT_VERTICAL_ALIGNS } from "./rules.ts";
 import { pointMode, pointSize } from "./points.ts";
 import { shxFileKey } from "./shapes.ts";
-import { isNumber } from "./guards.ts";
+import { isNumber, isString } from "./guards.ts";
 
 /** `$INSUNITS` codes from the DXF Reference. */
 const INSUNITS: Record<Units, number> = { in: 1, ft: 2, ftUS: 21, mm: 4, cm: 5, m: 6 };
@@ -441,7 +444,7 @@ export function toDXFR2018(
   const linetypes: Linetype[] = [
     { name: "ByBlock", description: "", pattern: [] },
     { name: "ByLayer", description: "", pattern: [] },
-    { name: "Continuous", description: "Solid line", pattern: [] },
+    { name: "Continuous", description: drawing.continuousDescription ?? "Solid line", pattern: [] },
     ...(drawing.linetypes ?? []),
   ];
 
@@ -640,6 +643,10 @@ export function toDXFR2018(
   const styleOf = (name: string | undefined): TextStyle | undefined =>
     name === undefined ? undefined : stylesByKey.get(layerKey(name));
 
+  /** A text style's name as the drawing spells it, and `Standard` for that style in any case. */
+  const textStyleName = (name: string): string =>
+    isStandardTextStyle(name) ? STANDARD_TEXT_STYLE : (styleOf(name)?.name ?? name);
+
   writeTable(g, handle, "VIEW", []);
   writeTable(g, handle, "UCS", []);
   writeTable(g, handle, "APPID", [
@@ -665,26 +672,30 @@ export function toDXFR2018(
   );
 
   const arrowheads = arrowheadsWithBlocks(dimensionStyles);
+  const asStandardDimension = dimensionStyles.find((style) => style.asStandard === true);
+
+  const dimensionTextStyle = (style: DimensionStyle): string =>
+    textStyleHandles.get(layerKey(style.textStyle ?? STANDARD_TEXT_STYLE)) ?? standardStyle;
+
   writeTable(g, handle, "DIMSTYLE", [
     {
       type: "DIMSTYLE",
       subclass: "AcDbDimStyleTableRecord",
       name: "Standard",
       handle: handle(),
-      // DIMTXSTY. A dimension in a style with no text style has no text.
-      fields: (g) => g(340, standardStyle),
+      // DIMTXSTY. A dimension in a style with no text style has no text. A style of the drawing
+      // may give Standard its values.
+      fields: (g: Group) =>
+        asStandardDimension === undefined
+          ? g(340, standardStyle)
+          : writeDimensionStyle(g, asStandardDimension, dimensionTextStyle(asStandardDimension)),
     },
     ...dimensionStyles.map((style) => ({
       type: "DIMSTYLE",
       subclass: "AcDbDimStyleTableRecord",
       name: style.name,
       handle: validDimensionStyleHandle(style.name),
-      fields: (g: Group) =>
-        writeDimensionStyle(
-          g,
-          style,
-          textStyleHandles.get(layerKey(style.textStyle ?? STANDARD_TEXT_STYLE)) ?? standardStyle,
-        ),
+      fields: (g: Group) => writeDimensionStyle(g, style, dimensionTextStyle(style)),
     })),
   ]);
   const blocks = drawing.blocks ?? [];
@@ -1191,8 +1202,17 @@ export function toDXFR2018(
 
   if (leaderStyles.length > 0) {
     // The leading CAD app's own style, then the drawing's, which the dictionary lists by name.
+    // A style of the drawing may give Standard its values.
+    const asStandard = leaderStyles.find((style) => style.asStandard === true);
+
     const styles: [LeaderStyle, string][] = [
-      [STANDARD_LEADER_STYLE_SIZES, standardStyle],
+      asStandard === undefined
+        ? [STANDARD_LEADER_STYLE_SIZES, standardStyle]
+        : [
+            { ...asStandard, name: STANDARD_LEADER_STYLE_SIZES.name },
+            textStyleHandles.get(layerKey(asStandard.textStyle ?? STANDARD_TEXT_STYLE)) ??
+              standardStyle,
+          ],
       ...leaderStyles.map((style): [LeaderStyle, string] => [
         style,
         textStyleHandles.get(layerKey(style.textStyle ?? STANDARD_TEXT_STYLE)) ?? standardStyle,
@@ -1337,6 +1357,23 @@ export function toDXFR2018(
     }
   }
 
+  const settings = drawing.settings ?? {};
+
+  // What the drawing sets up for whoever opens it, each style by the name the drawing gives it.
+  for (const { name, code, value } of headerValues(settings)) {
+    h(9, name);
+    h(code, name === "$TEXTSTYLE" && isString(value) ? textStyleName(value) : value);
+  }
+
+  const current =
+    settings.dimensionStyle === undefined
+      ? undefined
+      : dimensionStylesByKey.get(layerKey(settings.dimensionStyle));
+
+  if (current !== undefined) {
+    writeHeaderDimensionStyle(h, current, textStyleName(current.textStyle ?? STANDARD_TEXT_STYLE));
+  }
+
   if (drawing.pointStyle !== undefined) {
     h(9, "$PDMODE");
     h(70, pointMode(drawing.pointStyle));
@@ -1350,7 +1387,7 @@ export function toDXFR2018(
   h(9, "$CLAYER");
   h(8, "0");
 
-  if (layers.length > drawing.layers.length) {
+  if (layers.length > drawing.layers.length || settings.retainXrefLayers === true) {
     // Keep the viewport freeze when the leading CAD app loads the xref.
     h(9, "$VISRETAIN");
     h(70, 1);
@@ -2232,7 +2269,12 @@ const ZERO_SUPPRESSION_CODES = { leading: 4, trailing: 8, both: 12 } as const;
  *
  * @param textStyle - The handle of the style's text style.
  */
-function writeDimensionStyle(g: Group, style: DimensionStyle, textStyle: string): void {
+function writeDimensionStyle(
+  g: Group,
+  style: DimensionStyle,
+  textStyle: string,
+  blockOf: (block: string) => string = (block) => blockHandles(block).record,
+): void {
   const prefix = style.prefix ?? "";
   const suffix = style.suffix ?? "";
 
@@ -2241,6 +2283,8 @@ function writeDimensionStyle(g: Group, style: DimensionStyle, textStyle: string)
   g(40, style.scale ?? 1); // DIMSCALE
   g(41, style.arrowSize); // DIMASZ
   g(42, style.extensionOffset); // DIMEXO
+
+  if (style.baselineSpacing !== undefined) g(43, style.baselineSpacing); // DIMDLI
   g(44, style.extensionBeyond); // DIMEXE
   const arrowhead = style.arrowhead ?? DEFAULT_ARROWHEAD;
   const block = arrowheadInfo(arrowhead)?.block;
@@ -2248,6 +2292,8 @@ function writeDimensionStyle(g: Group, style: DimensionStyle, textStyle: string)
   // DIMDLE: with a tick, the dimension line runs past each extension line, one arrow size unless
   // the style says otherwise, as the leading CAD app draws it whenever it turns the ticks outward.
   if (block !== undefined) g(46, style.lineExtension ?? style.arrowSize);
+
+  if (style.fixedExtensionLength !== undefined) g(49, style.fixedExtensionLength); // DIMFXL
   const mask = dimensionMask(style);
 
   if (mask !== undefined) {
@@ -2275,6 +2321,8 @@ function writeDimensionStyle(g: Group, style: DimensionStyle, textStyle: string)
 
   if (arcSymbol !== "before") g(90, DIMENSION_ARC_SYMBOLS.indexOf(arcSymbol)); // DIMARCSYM
   g(140, style.textHeight); // DIMTXT
+
+  if (style.centerMark !== undefined) g(141, style.centerMark); // DIMCEN
   g(144, style.measurementScale ?? 1); // DIMLFAC
 
   if (style.fractionScale !== undefined) g(146, style.fractionScale); // DIMTFAC
@@ -2282,6 +2330,15 @@ function writeDimensionStyle(g: Group, style: DimensionStyle, textStyle: string)
   g(172, 1); // DIMTOFL: a dimension line between the extension lines, whatever fits
   // DIMTIX: keep text between the extension lines whatever fits, or let it move out.
   g(174, (style.textFit ?? "inside") === "inside" ? 1 : 0);
+
+  // DIMCLRD, DIMCLRE and DIMCLRT: ByLayer, where ByBlock is the default.
+  for (const [code, color] of [
+    [176, style.dimensionLineColor],
+    [177, style.extensionLineColor],
+    [178, style.textColor],
+  ] as const) {
+    if (color === "ByLayer") g(code, 256);
+  }
 
   if ((style.anglePrecision ?? 0) !== 0) g(179, style.anglePrecision!); // DIMADEC
   g(271, style.precision); // DIMDEC
@@ -2299,11 +2356,87 @@ function writeDimensionStyle(g: Group, style: DimensionStyle, textStyle: string)
   if (move !== "line") g(279, DIMENSION_TEXT_MOVES.indexOf(move)); // DIMTMOVE
   g(340, textStyle); // DIMTXSTY
 
-  if (block !== undefined) g(342, blockHandles(block).record); // DIMBLK
+  if (block !== undefined) g(342, blockOf(block)); // DIMBLK
+  const dimensionWeight = styleLineweight(style.dimensionLineweight);
 
-  if (style.dimensionLineweight !== undefined) g(371, Math.round(style.dimensionLineweight * 100)); // DIMLWD
+  if (dimensionWeight !== undefined) g(371, dimensionWeight); // DIMLWD
+  const extensionWeight = styleLineweight(style.extensionLineweight);
 
-  if (style.extensionLineweight !== undefined) g(372, Math.round(style.extensionLineweight * 100)); // DIMLWE
+  if (extensionWeight !== undefined) g(372, extensionWeight); // DIMLWE
+}
+
+/** A style's lineweight as group 370 holds it, or undefined for ByBlock, the default. */
+function styleLineweight(weight: number | StyleWeight | undefined): number | undefined {
+  if (weight === undefined || weight === "ByBlock") return undefined;
+
+  return weight === "ByLayer" ? -1 : Math.round(weight * 100);
+}
+
+/**
+ * The header variable of each group a dimension style holds, with the group the header holds it
+ * in: a size in 40, a choice in 70, the text style by its name in 7 and the arrowhead's block by
+ * its name in 1.
+ */
+const DIMENSION_HEADER: ReadonlyMap<number, readonly [string, number]> = new Map([
+  [3, ["$DIMPOST", 1]],
+  [40, ["$DIMSCALE", 40]],
+  [41, ["$DIMASZ", 40]],
+  [42, ["$DIMEXO", 40]],
+  [43, ["$DIMDLI", 40]],
+  [44, ["$DIMEXE", 40]],
+  [46, ["$DIMDLE", 40]],
+  [49, ["$DIMFXL", 40]],
+  [69, ["$DIMTFILL", 70]],
+  [70, ["$DIMTFILLCLR", 70]],
+  [73, ["$DIMTIH", 70]],
+  [74, ["$DIMTOH", 70]],
+  [77, ["$DIMTAD", 70]],
+  [78, ["$DIMZIN", 70]],
+  [79, ["$DIMAZIN", 70]],
+  [90, ["$DIMARCSYM", 70]],
+  [140, ["$DIMTXT", 40]],
+  [141, ["$DIMCEN", 40]],
+  [144, ["$DIMLFAC", 40]],
+  [146, ["$DIMTFAC", 40]],
+  [147, ["$DIMGAP", 40]],
+  [172, ["$DIMTOFL", 70]],
+  [174, ["$DIMTIX", 70]],
+  [176, ["$DIMCLRD", 70]],
+  [177, ["$DIMCLRE", 70]],
+  [178, ["$DIMCLRT", 70]],
+  [179, ["$DIMADEC", 70]],
+  [271, ["$DIMDEC", 70]],
+  [275, ["$DIMAUNIT", 70]],
+  [276, ["$DIMFRAC", 70]],
+  [277, ["$DIMLUNIT", 70]],
+  [278, ["$DIMDSEP", 70]],
+  [279, ["$DIMTMOVE", 70]],
+  [340, ["$DIMTXSTY", 7]],
+  [342, ["$DIMBLK", 1]],
+  [371, ["$DIMLWD", 70]],
+  [372, ["$DIMLWE", 70]],
+]);
+
+/**
+ * Writes the current dimension style to the header, `$DIMSTYLE`, with each variable the style
+ * sets, as the leading CAD app holds the current style's values there: one that differs shows the
+ * style as overridden.
+ *
+ * @param textStyle - The name of the style's text style, as the drawing spells it.
+ */
+function writeHeaderDimensionStyle(h: Group, style: DimensionStyle, textStyle: string): void {
+  h(9, "$DIMSTYLE");
+  h(2, style.name);
+  writeDimensionStyle(
+    (code, value) => {
+      const [name, held] = DIMENSION_HEADER.get(code)!;
+      h(9, name);
+      h(held, value);
+    },
+    style,
+    textStyle,
+    (block) => block,
+  );
 }
 
 /** `DIMAZIN` for the zeros an angle leaves out. */
@@ -2540,14 +2673,21 @@ function writePicture(g: Group, { name, picture, handles, layer, textStyle, mask
     anonymous: true,
     contents: () => {
       const weights = picture.lineweights;
+      const colors = picture.colors;
 
-      const begin = (type: string, handle: string, subclass: string, lineweight?: number) => {
+      const begin = (
+        type: string,
+        handle: string,
+        subclass: string,
+        color: PartColor,
+        lineweight?: number,
+      ) => {
         g(0, type);
         g(5, handle);
         g(330, owner);
         g(100, "AcDbEntity");
         g(8, layer);
-        g(62, 0); // by block
+        g(62, color); // by block, or by layer as the style says
         g(440, 0x01000000); // transparent by block, as the leading CAD app saves a picture
 
         if (lineweight !== undefined) g(370, lineweight);
@@ -2559,6 +2699,7 @@ function writePicture(g: Group, { name, picture, handles, layer, textStyle, mask
         readonly [number, number],
         string,
         number,
+        PartColor,
       ])[] = [
         // An ordinate's jogged leader, which has no dimension line, takes its handle for its third
         // line.
@@ -2569,24 +2710,27 @@ function writePicture(g: Group, { name, picture, handles, layer, textStyle, mask
               to,
               [...handles.extensionLines, handles.dimensionLine][i]!,
               weights.extension,
+              colors.extension,
             ] as const,
         ),
         ...picture.dimensionLines.map(
-          ([from, to], i) => [from, to, handles.dimensionLines[i]!, weights.dimension] as const,
+          ([from, to], i) =>
+            [from, to, handles.dimensionLines[i]!, weights.dimension, colors.dimension] as const,
         ),
         ...picture.leader.map(
-          ([from, to], i) => [from, to, handles.leader[i]!, weights.dimension] as const,
+          ([from, to], i) =>
+            [from, to, handles.leader[i]!, weights.dimension, colors.dimension] as const,
         ),
       ];
 
-      for (const [from, to, handle, lineweight] of lines) {
-        begin("LINE", handle, "AcDbLine", lineweight);
+      for (const [from, to, handle, lineweight, color] of lines) {
+        begin("LINE", handle, "AcDbLine", color, lineweight);
         point(g, 10, ...from);
         point(g, 11, ...to);
       }
 
       picture.dimensionArcs.forEach((arc, i) => {
-        begin("ARC", handles.dimensionArcs[i]!, "AcDbCircle", weights.dimension);
+        begin("ARC", handles.dimensionArcs[i]!, "AcDbCircle", colors.dimension, weights.dimension);
         point(g, 10, ...arc.center);
         g(40, arc.radius);
         g(100, "AcDbArc");
@@ -2597,7 +2741,7 @@ function writePicture(g: Group, { name, picture, handles, layer, textStyle, mask
         const handle = handles.arrowheads[i]!;
 
         if (arrowhead.kind === "solid") {
-          begin("SOLID", handle, "AcDbTrace");
+          begin("SOLID", handle, "AcDbTrace", colors.dimension);
           const [left, right, tip] = arrowhead.corners;
 
           for (const [code, corner] of [
@@ -2612,7 +2756,7 @@ function writePicture(g: Group, { name, picture, handles, layer, textStyle, mask
           return;
         }
 
-        begin("INSERT", handle, "AcDbBlockReference", weights.dimension);
+        begin("INSERT", handle, "AcDbBlockReference", colors.dimension, weights.dimension);
         g(2, arrowhead.block);
         point(g, 10, ...arrowhead.at);
 
@@ -2622,7 +2766,7 @@ function writePicture(g: Group, { name, picture, handles, layer, textStyle, mask
       });
 
       const text = (label: DimensionLabel, middle: Point, handle: string, value: string) => {
-        begin("MTEXT", handle, "AcDbMText");
+        begin("MTEXT", handle, "AcDbMText", colors.text);
         point(g, 10, ...middle);
         g(40, label.height);
         g(41, 0); // no width to wrap at
@@ -3387,9 +3531,9 @@ function writeLeaderStyle(
   g(40, 0); // angles MLEADER keeps the segments to: none
   g(41, 0);
   g(173, style.shaft === "curved" ? 2 : 1); // straight shafts, or curves
-  g(91, COLOR_BY_BLOCK);
+  g(91, style.lineColor === "ByLayer" ? COLOR_BY_LAYER : COLOR_BY_BLOCK);
   g(340, linetype);
-  g(92, LINEWEIGHT_BY_BLOCK);
+  g(92, styleLineweight(style.lineweight) ?? LINEWEIGHT_BY_BLOCK);
   g(290, 1); // a landing
   g(42, sizes.gap);
   g(291, 1); // of a set length
@@ -3405,11 +3549,12 @@ function writeLeaderStyle(
   g(178, attachment); // and on its left
   g(175, 1); // level text
   g(176, 0); // text aligned as its attachment puts it
-  g(93, COLOR_BY_BLOCK);
+  g(93, style.textColor === "ByLayer" ? COLOR_BY_LAYER : COLOR_BY_BLOCK);
   g(45, sizes.textHeight);
   g(292, style.frame === true ? 1 : 0);
   g(297, 0); // a note on the left is justified right
-  g(46, 0.18 * scale); // the spacing MLEADERALIGN offers, as the leading CAD app's Standard style has it
+  // The spacing MLEADERALIGN offers, by default as the leading CAD app's Standard style has it.
+  g(46, (style.alignSpace ?? 0.18) * scale);
 
   // The block as the drawing names it, whose record's handle comes from that name.
   if (content !== undefined) g(343, blockHandles(content).record);
@@ -3425,7 +3570,8 @@ function writeLeaderStyle(
   g(142, 1); // scale
   g(295, 0);
   g(296, 0); // not annotative
-  g(143, 0.125 * scale); // the size of a break DIMBREAK makes, as the leading CAD app's Standard style has it
+  // The size of a break DIMBREAK makes, by default as the leading CAD app's Standard style has it.
+  g(143, (style.breakGap ?? 0.125) * scale);
   g(271, style.direction === "vertical" ? 1 : 0);
   g(272, vertical);
   g(273, vertical);

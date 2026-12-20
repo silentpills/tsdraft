@@ -32,6 +32,38 @@ layouts.
 | `format: 0` | Required shape of the `Drawing` data, even for hand-written objects |
 | `dxf`       | DXF version for output                                              |
 | `date`      | Optional day as YYYY-MM-DD the file states as created and updated   |
+| `settings`  | Optional header variables a CAD standard sets: see below            |
+
+### Settings
+
+`createDrawing({ settings })` sets up CAD for whoever opens the drawing, R2018 only. Each key is
+one header variable, and a key left out keeps CAD's default.
+
+| Key                          | Variable         | Values                                                                 |
+| ---------------------------- | ---------------- | ---------------------------------------------------------------------- |
+| `lengthUnits`                | `$LUNITS`        | `"scientific"`, `"decimal"`, `"engineering"`, `"architectural"`, ...   |
+| `lengthPrecision`            | `$LUPREC`        | 0 to 8                                                                 |
+| `angleUnits`                 | `$AUNITS`        | `"degrees"`, `"degrees-minutes-seconds"`, `"grads"`, ... `"surveyors"` |
+| `anglePrecision`             | `$AUPREC`        | 0 to 8                                                                 |
+| `angleBase`                  | `$ANGBASE`       | Degrees from 0 up to 360                                               |
+| `angleDirection`             | `$ANGDIR`        | `"counterclockwise"` or `"clockwise"`                                  |
+| `polylineLinetypeGeneration` | `$PLINEGEN`      | `true` or `false`                                                      |
+| `showLineweights`            | `$LWDISPLAY`     | `true` or `false`                                                      |
+| `paperLinetypeScale`         | `$PSLTSCALE`     | `true` or `false`. The preview draws viewports either way.             |
+| `newLinetypeScale`           | `$CELTSCALE`     | Greater than 0                                                         |
+| `textStyle`                  | `$TEXTSTYLE`     | `"Standard"` or a text style of the drawing                            |
+| `textHeight`                 | `$TEXTSIZE`      | Greater than 0                                                         |
+| `dimensionStyle`             | `$DIMSTYLE`      | A dimension style of the drawing. The header takes its variables.      |
+| `mirrorText`                 | `$MIRRTEXT`      | `true` or `false`                                                      |
+| `fill`                       | `$FILLMODE`      | `true`                                                                 |
+| `attributeDisplay`           | `$ATTMODE`       | `"normal"` or `"all"`                                                  |
+| `retainXrefLayers`           | `$VISRETAIN`     | `true`                                                                 |
+| `extendedNames`              | `$EXTNAMES`      | `true`                                                                 |
+| `proxyGraphics`              | `$PROXYGRAPHICS` | `true` or `false`                                                      |
+
+Values that would change what tsdraft draws are refused, such as hollow fills or hidden attributes.
+`lint` reports a style the drawing lacks. `continuousDescription` sets the description of
+`Continuous`, `"Solid line"` unless given.
 
 `lint` checks plain data without throwing. Like [`fromJSON`](#fromjson), it identifies invalid
 values by path. `toDXF` refuses invalid data.

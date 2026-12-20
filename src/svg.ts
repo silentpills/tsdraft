@@ -15,7 +15,13 @@ import {
   type WalkClip,
   type XrefDrawings,
 } from "./blocks.ts";
-import { dimensionPicture, pictureTexts, type Dimension, isDimension } from "./dimensions.ts";
+import {
+  dimensionPicture,
+  pictureTexts,
+  type Dimension,
+  type PartColor,
+  isDimension,
+} from "./dimensions.ts";
 import {
   sweep,
   type DimensionStyle,
@@ -486,6 +492,8 @@ interface Pen {
   readonly dashes: Dashes | undefined;
   /** In hundredths of a millimetre. */
   readonly lineweight: number;
+  /** The lineweight of the entity's layer, which a dimension's part ByLayer takes. */
+  readonly byLayerWeight?: number;
   /**
    * The opacity, from 0 to 255, a dimension or a leader draws its picture at, which it fades in a
    * group of its own: the arrowheads of a block stay opaque, as CAD programs plot them.
@@ -1997,6 +2005,7 @@ export function svgWithin(
         : (weightFrom.layer?.lineweight ?? "Default");
 
     const code = lineweightCode(weight);
+    const layerWeight = lineweightCode(layer?.lineweight ?? "Default");
 
     // A read entity's own linetype scale, which a `Drawing` does not hold.
     // SAFETY: only the picture of a read sets `OWN_LINETYPE_SCALE`; no caller can name it.
@@ -2021,6 +2030,7 @@ export function svgWithin(
             )
           : undefined,
       lineweight: code < 0 ? DEFAULT_LINEWEIGHT : code,
+      byLayerWeight: layerWeight < 0 ? DEFAULT_LINEWEIGHT : layerWeight,
     };
   };
 
@@ -2627,7 +2637,10 @@ export function svgWithin(
     /** A look whose lines are as wide as they plot, in a space `scale` paper units to one. */
     // A read file whose $PSLTSCALE is 0 sizes a viewport's dashes in model units.
     // SAFETY: only the picture of a read sets `MODEL_DASHES`, as true; no caller can name it.
-    const modelDashes = (drawing as { readonly [MODEL_DASHES]?: true })[MODEL_DASHES] === true;
+    // So does a drawing whose settings scale a viewport's linetypes with the view.
+    const modelDashes =
+      (drawing as { readonly [MODEL_DASHES]?: true })[MODEL_DASHES] === true ||
+      drawing.settings?.paperLinetypeScale === false;
 
     const plotted = (scale: number, indent: string, points: PointLook, origin?: Point): Look => ({
       ...(origin !== undefined && { origin }),
@@ -3865,8 +3878,16 @@ function dimensionToSvg(
   if (style === undefined) return `<g ${mark}/>`;
   const picture = dimensionPicture(e, style, textStyle);
   const at = (p: Point): Point => placePoint(matrix, p);
-  // A style's lineweight, as group 370 holds it, over the dimension's own.
-  const weighed = (code: number): Pen => (code < 0 ? pen : { ...pen, lineweight: code });
+
+  // A style's lineweight, as group 370 holds it, over the dimension's own, and its color: ByLayer
+  // takes the layer's, and ByBlock the dimension's own.
+  const weighed = (code: number, color: PartColor): Pen => {
+    const colored = color === 256 ? { ...pen, color: pen.byLayer } : pen;
+
+    if (code === -1) return { ...colored, lineweight: pen.byLayerWeight ?? pen.lineweight };
+
+    return code < 0 ? colored : { ...colored, lineweight: code };
+  };
 
   const line = (part: string, [from, to]: readonly [Point, Point], drawn: Pen): string =>
     entityToSvg(
@@ -3879,8 +3900,9 @@ function dimensionToSvg(
       room,
     );
 
-  const extension = weighed(picture.lineweights.extension);
-  const dimension = weighed(picture.lineweights.dimension);
+  const extension = weighed(picture.lineweights.extension, picture.colors.extension);
+  const dimension = weighed(picture.lineweights.dimension, picture.colors.dimension);
+  const textPen = weighed(-2, picture.colors.text);
   const thin = arrowheadInfo(style.arrowhead ?? DEFAULT_ARROWHEAD)?.stroke?.width === 0;
   // A style's mask is drawn behind each text, as its picture's paragraph holds it.
   const masked = dimensionMask(style);
@@ -3927,7 +3949,7 @@ function dimensionToSvg(
       .map(([x, y]) => `${fmt(x)},${fmt(y)}`)
       .join(" ");
 
-    return `<polygon points="${points}" fill="${pen.color}" stroke="none" data-part="arrowhead"/>`;
+    return `<polygon points="${points}" fill="${dimension.color}" stroke="none" data-part="arrowhead"/>`;
   });
 
   // Moved out of the faded group only when the dimension fades, so an opaque one is as it was.
@@ -3950,7 +3972,7 @@ function dimensionToSvg(
         mask === undefined ? drawn : { ...drawn, mask },
         () => layoutDimensionText(text),
         `data-part="text"`,
-        pen,
+        textPen,
         look,
         matrix,
         room,
