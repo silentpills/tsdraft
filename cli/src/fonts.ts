@@ -345,7 +345,8 @@ export function suppliedFaces(
         return;
       }
 
-      if (!stat.isFile() || !/\.ttf$/i.test(path) || stat.size > left || stat.size === 0) return;
+      if (!stat.isFile() || !/\.(ttf|otf)$/i.test(path) || stat.size > left || stat.size === 0)
+        return;
       left -= stat.size;
       const font = readTextFont(basename(path), readFileSync(path));
       const key = font.family.toLowerCase();

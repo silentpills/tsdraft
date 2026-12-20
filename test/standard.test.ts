@@ -36,7 +36,7 @@ const alone = { id: "t", version: "1", paperUnits: "in", minTextHeight: 0.0625 }
 const shared = { ...base, sheetFiles: "sheet-per-file" } as const;
 
 test("a standard inherits a list of project fonts or replaces the whole list", () => {
-  const files = ["Type/Clear Notes.ttf", "type/archive/Étage.TTF"];
+  const files = ["Type/Clear Notes.ttf", "type/archive/Étage.TTF", "type/Open Notes.otf"];
   const parent = defineStandard({ ...base, fontFiles: files });
   const child = { id: "child", version: "1", extends: parent } as const;
   assert.deepEqual(defineStandard(child).fontFiles, files);
@@ -44,7 +44,7 @@ test("a standard inherits a list of project fonts or replaces the whole list", (
   assert.ok(Object.isFrozen(parent.fontFiles));
   assert.notEqual(parent.hash, defineStandard({ ...base, fontFiles: files.toReversed() }).hash);
   files.pop();
-  assert.equal(parent.fontFiles?.length, 2);
+  assert.equal(parent.fontFiles?.length, 3);
 
   for (const file of [
     "/absolute.ttf",
@@ -56,7 +56,11 @@ test("a standard inherits a list of project fonts or replaces the whole list", (
     "c:/path.ttf",
     "type\\notes.ttf",
     "a\nb.ttf",
-    "type.otf",
+    "type.ttc",
+    "type.otc",
+    "type.woff",
+    "../outside.otf",
+    "a\nb.OTF",
     "a".repeat(513) + ".ttf",
   ])
     assert.match(problems({ ...base, fontFiles: [file] })[0]!, /project-relative/);

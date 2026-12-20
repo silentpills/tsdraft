@@ -17,6 +17,10 @@ styles. If you handle every `LintRule`, add `"plot-style"`.
   refuses, with a `RangeError`, a face of PostScript (CFF or CFF2) outlines, which the leading CAD
   app cannot use, and a collection (`.ttc` or `.otc`). See
   [A firm's own faces](docs/text.md#a-firms-own-faces).
+- A standard's `fontFiles` may name a `.otf` file, and the command takes a `.otf` from the
+  project's `fonts/` folder and `TSDRAFT_FONTS` as it takes a `.ttf`. It skips a font of
+  PostScript (CFF) outlines and a collection by their bytes, whatever their names. See
+  [Supplying a project's fonts](docs/command.md#supplying-a-projects-fonts).
 - Give a text style a fixed height with `textStyle({ height })`. A text or paragraph without a
   height of its own takes it.
 - Set a run of a paragraph in another registered face of its style's family with `\f`, such as

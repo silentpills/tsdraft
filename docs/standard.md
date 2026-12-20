@@ -117,7 +117,7 @@ inches.
 | `paperUnits`            | `"in"` or `"mm"`. A child keeps its parent's                                   | required without `extends` |
 | `minTextHeight`         | The general minimum text height on the full-size sheet, in paper units         | required without `extends` |
 | `issueSize`             | `"full"` or `"half"` for the issued set                                        | optional                   |
-| `fontFiles`             | Paths to regular TrueType files in the project, in lookup order                | optional                   |
+| `fontFiles`             | Paths to regular `.ttf` or `.otf` files in the project, in lookup order        | optional                   |
 | `linetypeScale`         | A dash plots its pattern's length times this, at every scale                   | `1`                        |
 | `plotStyle`             | The plot style table of each layout, one of `PLOT_STYLE_TABLES`                | `"monochrome.ctb"`         |
 | `sheetFiles`            | `"one-drawing"` or `"sheet-per-file"`                                          | `"one-drawing"`            |

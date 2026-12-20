@@ -96,7 +96,10 @@ export interface StandardDocument extends Commented {
   readonly minTextHeight?: number;
   /** The set goes out full size or at half size. The drawing stays full size. */
   readonly issueSize?: string;
-  /** Regular TrueType files to look for in the project, in order, after its fonts folder. */
+  /**
+   * Regular `.ttf` or `.otf` files of TrueType outlines to look for in the project, in order, after
+   * its fonts folder.
+   */
   readonly fontFiles?: readonly string[];
   /** A dash plots its pattern's length times this. Defaults to 1. */
   readonly linetypeScale?: number;

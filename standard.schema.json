@@ -53,9 +53,9 @@
       "items": {
         "type": "string",
         "maxLength": 512,
-        "pattern": "^(?:(?![. ]+\\/)[\\u0020-\\u0021\\u0023-\\u0029\\u002b-\\u002e\\u0030-\\u0039\\u003b\\u003d\\u0040-\\u005b\\u005d-\\u007b\\u007d-\\u007e\\u0080-\\ud7ff\\ue000-\\ue7ff\\ue900-\\uffff]+\\/)*[\\u0020-\\u0021\\u0023-\\u0029\\u002b-\\u002e\\u0030-\\u0039\\u003b\\u003d\\u0040-\\u005b\\u005d-\\u007b\\u007d-\\u007e\\u0080-\\ud7ff\\ue000-\\ue7ff\\ue900-\\uffff]+\\.[Tt][Tt][Ff]$"
+        "pattern": "^(?:(?![. ]+\\/)[\\u0020-\\u0021\\u0023-\\u0029\\u002b-\\u002e\\u0030-\\u0039\\u003b\\u003d\\u0040-\\u005b\\u005d-\\u007b\\u007d-\\u007e\\u0080-\\ud7ff\\ue000-\\ue7ff\\ue900-\\uffff]+\\/)*[\\u0020-\\u0021\\u0023-\\u0029\\u002b-\\u002e\\u0030-\\u0039\\u003b\\u003d\\u0040-\\u005b\\u005d-\\u007b\\u007d-\\u007e\\u0080-\\ud7ff\\ue000-\\ue7ff\\ue900-\\uffff]+\\.(?:[Tt][Tt][Ff]|[Oo][Tt][Ff])$"
       },
-      "description": "Regular TrueType files in the project, in lookup order, with / between folders"
+      "description": "Regular .ttf or .otf files of TrueType outlines in the project, in lookup order, with / between folders"
     },
     "linetypeScale": {
       "type": "number",

@@ -1276,8 +1276,8 @@ copy in the same run.
 
 ## Supplying a project's fonts
 
-If tsdraft lacks a text style's font, put its regular `.ttf` file in the project's `fonts/` folder.
-Keep the filename the style names, such as `notes.ttf`.
+If tsdraft lacks a text style's font, put its regular `.ttf` or `.otf` file in the project's
+`fonts/` folder. Keep the filename the style names, such as `notes.ttf`.
 
 The command uses the first usable regular file for a family, searching in this order.
 
@@ -1308,11 +1308,12 @@ position multileader notes in the file's style. The drawing retains only the sty
 A changed sheet's PNG and PDF use the same files. The PDF embeds only the glyphs it needs. Use files
 licensed for embedding and subsetting.
 
-| Folder search        | Limit                                                                                                                   |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Depth and size       | Four folder levels, 4,096 entries and 64 MiB of font data                                                               |
-| Files                | Regular files only. The command skips links, collections, variable fonts and files that forbid embedding or subsetting. |
-| Paths in the drawing | The command never uses them to open fonts.                                                                              |
+| Folder search        | Limit                                                                                                                                     |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Depth and size       | Four folder levels, 4,096 entries and 64 MiB of font data                                                                                 |
+| Files                | Regular `.ttf` and `.otf` files only. The command skips links, collections, variable fonts and files that forbid embedding or subsetting. |
+| Outlines             | TrueType only, read from the file's bytes. The command skips a PostScript (CFF) font, which the leading CAD app cannot use.               |
+| Paths in the drawing | The command never uses them to open fonts.                                                                                                |
 
 Check `pngFonts` and `pdfFonts` for the faces used. See
 [text measurements](text.md#using-a-truetype-file) for what still needs a substitute.

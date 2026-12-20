@@ -356,7 +356,9 @@ let fontFile: RegExp | undefined;
 function fontFilePattern(): RegExp {
   if (fontFile) return fontFile;
   const part = characterClass(textBut('/\\*?<>|:"'));
-  fontFile = new RegExp("^(?:(?![. ]+/)" + part + "+/)*" + part + "+\\.[Tt][Tt][Ff]$");
+  fontFile = new RegExp(
+    "^(?:(?![. ]+/)" + part + "+/)*" + part + "+\\.(?:[Tt][Tt][Ff]|[Oo][Tt][Ff])$",
+  );
 
   return fontFile;
 }
@@ -948,7 +950,8 @@ export const DOCUMENT = record<StandardDocument>("standard", "a standard", {
   },
   fontFiles: {
     node: { kind: "font-files" },
-    description: "Regular TrueType files in the project, in lookup order, with / between folders",
+    description:
+      "Regular .ttf or .otf files of TrueType outlines in the project, in lookup order, with / between folders",
   },
   linetypeScale: {
     node: number({ exclusiveMinimum: 0 }, linetypeScaleProblem),
@@ -1155,7 +1158,10 @@ export function readDocument(document: unknown, problems: Problem[]): boolean {
           const file: unknown = value[i];
 
           if (!isString(file) || file.length > FONT_PATH || !fontFilePattern().test(file))
-            add(path + "[" + i + "]", "Use a project-relative .ttf file such as type/Notes.ttf");
+            add(
+              path + "[" + i + "]",
+              "Use a project-relative .ttf or .otf file such as type/Notes.ttf",
+            );
         }
 
         return;

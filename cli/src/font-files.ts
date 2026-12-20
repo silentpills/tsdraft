@@ -27,7 +27,12 @@ export function standardFontFiles(standard: Pick<Standard, "fontFiles"> | undefi
 
 /** Check the path again in each process that reads a file. No links, even in its parents. */
 export function projectFontPath(root: string, file: string): string | undefined {
-  if (!isString(file) || file.length > 512 || !/\.ttf$/i.test(file) || /[\\:*?"<>|]/.test(file))
+  if (
+    !isString(file) ||
+    file.length > 512 ||
+    !/\.(ttf|otf)$/i.test(file) ||
+    /[\\:*?"<>|]/.test(file)
+  )
     return undefined;
   let path = root;
 

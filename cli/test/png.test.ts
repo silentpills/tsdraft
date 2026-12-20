@@ -25,6 +25,7 @@ import { decode, ink } from "./pixels.ts";
 test("a standard lists plain file names and does not invoke getters or proxies", () => {
   const fail = (): never => assert.fail("called user code");
   assert.deepEqual(standardFontFiles({ fontFiles: ["office/type.ttf"] }), ["office/type.ttf"]);
+  assert.deepEqual(standardFontFiles({ fontFiles: ["office/type.otf"] }), ["office/type.otf"]);
   assert.deepEqual(standardFontFiles(Object.defineProperty({}, "fontFiles", { get: fail })), []);
   assert.deepEqual(
     standardFontFiles({ fontFiles: Object.defineProperty([], 0, { get: fail }) }),
@@ -50,7 +51,13 @@ test("project fonts come first, and the search skips bad files and links", () =>
     const first = join(own, "measured.TTF");
     writeFileSync(later, bytes);
     writeFileSync(join(own, "bad.ttf"), "not a font");
-    writeFileSync(join(own, "unknown.otf"), bytes);
+    // A PostScript (CFF) OpenType font and a collection are skipped by their bytes, whatever
+    // their names.
+    writeFileSync(join(own, "postscript.otf"), sfnt(0x4f54544f, ["CFF ", "head"]));
+    writeFileSync(join(own, "cff.ttf"), sfnt(0x00010000, ["CFF2", "head"]));
+    writeFileSync(join(own, "collection.ttf"), sfnt(0x74746366, []));
+    writeFileSync(join(own, "collection.ttc"), bytes);
+    writeFileSync(join(dir, "Postscript.otf"), sfnt(0x4f54544f, ["CFF ", "head"]));
     symlinkSync(other, join(own, "earlier"), "dir");
     symlinkSync(later, join(dir, "link.ttf"));
     mkdirSync(join(dir, "folder.ttf"));
@@ -64,6 +71,7 @@ test("project fonts come first, and the search skips bad files and links", () =>
         "other/../Named.ttf",
         "other\\later.ttf",
         "C:/other/later.ttf",
+        "Postscript.otf",
         later,
       ]),
       [],
@@ -87,12 +95,44 @@ test("project fonts come first, and the search skips bad files and links", () =>
       suppliedFaces(other).map((f) => f.path),
       [SHIPPED.file],
     );
+
+    // An OpenType .otf of TrueType outlines is the same data as a .ttf, and counts as one, in
+    // the standard's files and in the project's fonts folder.
+    delete process.env.TSDRAFT_FONTS;
+    const opentype = join(dir, "Open.OTF");
+    writeFileSync(opentype, bytes);
+    rmSync(first);
+    assert.deepEqual(
+      suppliedFaces(dir, ["Postscript.otf", "Open.OTF"]).map((f) => [f.path, f.font.file]),
+      [[opentype, "Open.OTF"]],
+    );
+    const inFolder = join(own, "measured.otf");
+    writeFileSync(inFolder, bytes);
+    assert.deepEqual(
+      suppliedFaces(dir).map((f) => f.path),
+      [inFolder],
+    );
   } finally {
     if (before === undefined) delete process.env.TSDRAFT_FONTS;
     else process.env.TSDRAFT_FONTS = before;
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+/** An sfnt of the tag and tables given, each table empty, as a file's bytes tell what it holds. */
+function sfnt(version: number, tags: readonly string[]): Uint8Array {
+  const out = new Uint8Array(12 + 16 * tags.length);
+  const view = new DataView(out.buffer);
+  view.setUint32(0, version);
+  view.setUint16(4, tags.length);
+
+  for (const [i, tag] of tags.entries()) {
+    for (let k = 0; k < 4; k++) out[12 + 16 * i + k] = tag.charCodeAt(k);
+    view.setUint32(12 + 16 * i + 8, out.length);
+  }
+
+  return out;
+}
 
 /** A font's family and the height of its capitals, as a face of it has them. */
 const faceOf = (font: "Arial" | "Times New Roman") => ({
