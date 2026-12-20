@@ -60,7 +60,7 @@ import {
 import { isPaperUnit, isUnits, modelLength } from "./units.ts";
 import { fifteenDigits, isTooLarge, sixteenDigits, written, writtenAngle } from "./format.ts";
 import { fontInfo, FONTS, STANDARD_TEXT_STYLE, type Font } from "./fonts.ts";
-import { faceOfFile, type TextFont } from "./text-font.ts";
+import { faceOfFile, isFaceFamily, isFaceFile, type TextFont } from "./text-font.ts";
 import {
   namedPlotting,
   plotStyleKey,
@@ -4653,6 +4653,32 @@ export function paperProblem(paper: unknown): string | undefined {
     paperInfo(paper as LayoutPaper) !== undefined
     ? undefined
     : PAPER;
+}
+
+export const REGISTERED_FACE =
+  "fonts must be a list of faces from readFontFace: each a file name alone ending in .ttf with no control character, a family of 1 to 127 letters, digits, spaces, . _ and -, a positive capHeight, bold and italic true or false, and a pitchAndFamily of 0x12, 0x22 or 0x31";
+
+/**
+ * What is wrong with a face of a drawing's `fonts`, or undefined: the fields `readFontFace` gives
+ * one, each checked as it checks them, since the writers put the file and the family in the file
+ * as they are.
+ */
+export function registeredFaceProblem(face: unknown): string | undefined {
+  if (!isRecord(face)) return REGISTERED_FACE;
+  const { file, family, capHeight, bold, italic, pitchAndFamily } = face;
+
+  return isString(file) &&
+    isFaceFile(file) &&
+    isString(family) &&
+    isFaceFamily(family) &&
+    isNumber(capHeight) &&
+    Number.isFinite(capHeight) &&
+    capHeight > 0 &&
+    isBoolean(bold) &&
+    isBoolean(italic) &&
+    (pitchAndFamily === 0x12 || pitchAndFamily === 0x22 || pitchAndFamily === 0x31)
+    ? undefined
+    : REGISTERED_FACE;
 }
 
 /** The longest name of a plot style or of a plot style table. */

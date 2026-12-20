@@ -200,6 +200,8 @@ import {
   shown,
   sizeProblem,
   layerDescriptionProblem,
+  REGISTERED_FACE,
+  registeredFaceProblem,
   plotStylesProblem,
   plotStyleUseProblem,
   textAlignProblem,
@@ -1366,22 +1368,14 @@ export function lintWithin(drawing: Drawing, options: LintOptions, most: number)
   const fonts: unknown = drawing.fonts;
 
   if (fonts !== undefined) {
-    const isRegisteredFace = (face: unknown): boolean => {
-      if (!isObjectOrArray(face) || Array.isArray(face)) return false;
-      const { file, family }: { readonly file?: unknown; readonly family?: unknown } = face;
-
-      return isString(file) && /\.ttf$/i.test(file) && isString(family) && family.length > 0;
-    };
-
-    // `Array.from` reads a hole as undefined, which `every` would pass over.
+    // `Array.from` reads a hole as undefined, which `some` would pass over.
     if (r12) {
       out.push({ rule: "text-style", severity: "error", message: `fonts: ${R12_ONLY.text}` });
-    } else if (!Array.isArray(fonts) || !Array.from(fonts).every(isRegisteredFace)) {
-      out.push({
-        rule: "text-style",
-        severity: "error",
-        message: "fonts must be a list of faces from readFontFace, each with its file and family",
-      });
+    } else if (
+      !Array.isArray(fonts) ||
+      Array.from(fonts).some((face) => registeredFaceProblem(face) !== undefined)
+    ) {
+      out.push({ rule: "text-style", severity: "error", message: REGISTERED_FACE });
     }
   }
 

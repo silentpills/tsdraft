@@ -76,20 +76,35 @@ function pitchAndFamilyOf(font: { fixedPitch: boolean; serifStyle: number }): nu
   return font.serifStyle >= 2 && font.serifStyle <= 10 ? 0x12 : 0x22;
 }
 
+/**
+ * True for a face's file name as a style may hold it: the name alone, at most 255 characters,
+ * ending in `.ttf`, with no control character, which a DXF group could not hold.
+ */
+export function isFaceFile(file: string): boolean {
+  return (
+    file.length <= 255 &&
+    /^[^\\/:]+\.ttf$/i.test(file) &&
+    !Array.from(file).some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 0x7f)
+  );
+}
+
+/**
+ * True for a family a face may go by: 1 to 127 letters, digits, spaces, `.`, `_` and `-`, from a
+ * letter or a digit, which a style's extended data holds as it is.
+ */
+export function isFaceFamily(family: string): boolean {
+  return family.length <= 127 && /^[\p{L}\p{N}][\p{L}\p{N} ._-]*$/u.test(family);
+}
+
 function measured(file: string, bytes: Uint8Array, anyFace: boolean): TextFont {
-  if (
-    !isString(file) ||
-    file.length > 255 ||
-    !/^[^\\/:]+\.ttf$/i.test(file) ||
-    Array.from(file).some((c) => c.charCodeAt(0) < 32)
-  )
+  if (!isString(file) || !isFaceFile(file))
     throw new RangeError("Give the TrueType file name alone, including .ttf");
   const font = readTrueType(bytes);
 
   if (isString(font)) throw new RangeError(`Cannot measure ${file} because ${font}`);
   const { family, winDescent } = font;
 
-  if (!family || family.length > 127 || !/^[\p{L}\p{N}][\p{L}\p{N} ._-]*$/u.test(family))
+  if (!family || !isFaceFamily(family))
     throw new RangeError(`The font in ${file} needs a readable family name`);
 
   if (anyFace ? font.variable : !font.regular)

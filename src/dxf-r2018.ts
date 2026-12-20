@@ -1385,8 +1385,17 @@ export function toDXFR2018(
   return [...header, ...body].join("\r\n") + "\r\n";
 }
 
+/**
+ * Writes each group as two lines. A value with a line break would end its line early and give
+ * the rest as groups of its own, so it is refused: `lint` refuses each such value first, and this
+ * holds for any it does not.
+ */
 function groupWriter(out: string[]): Group {
   return (code, value) => {
+    if (!isNumber(value) && /[\r\n]/.test(value)) {
+      throw new RangeError(`group ${code}: a DXF value holds no line break`);
+    }
+
     out.push(String(code), isNumber(value) ? fmt(value) : value);
   };
 }

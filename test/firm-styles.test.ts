@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { deflateSync } from "node:zlib";
 import {
   createDrawing,
+  DrawingError,
   fontFaceKey,
   lint,
   lintDWG,
@@ -21,6 +22,7 @@ import {
   type Drawing,
 } from "../src/index.ts";
 import { storedPitchAndFamily } from "../src/text-font.ts";
+import { toDXFR2018 } from "../src/dxf-r2018.ts";
 import { plotStyleHandle } from "../src/plot-styles.ts";
 import { readDWGBytes } from "../src/read/dwg/reader.ts";
 import { Records } from "../src/write/dwg/edit-records.ts";
@@ -145,6 +147,44 @@ test("a style's face takes the whole definition: registered, R2018 only, and a f
       .map((p) => p.message)
       .join("\n"),
     /fonts must be a list of faces/,
+  );
+});
+
+test("lint refuses a face of plain data that the writers could not hold, as the builder does", () => {
+  const d = createDrawing({ fonts });
+  d.textStyle({ name: "NOTE", font: file });
+  const built = d.build();
+  const plain = { ...regular };
+  assert.deepEqual(lint({ ...built, fonts: [plain] }), []);
+
+  // A family or a file with a line break would end a DXF group early and inject groups of its own.
+  const injected = "JetBrains Mono\r\n  0\r\nLINE";
+
+  for (const face of [
+    { ...plain, family: injected },
+    { ...plain, file: "JetBrains\nMono.ttf" },
+    { ...plain, family: "x".repeat(128) },
+    { ...plain, bold: "yes" },
+    { ...plain, pitchAndFamily: 7 },
+    { ...plain, capHeight: -1 },
+  ]) {
+    const drawing: Drawing = { ...built, fonts: wrong<NonNullable<Drawing["fonts"]>>([face]) };
+    assert.match(lint(drawing)[0]?.message ?? "", /fonts must be a list of faces/);
+    assert.throws(() => toDXF(drawing), DrawingError);
+    assert.throws(() => toDWG(drawing), DrawingError);
+  }
+
+  // Past lint, the writer itself refuses a value with a line break.
+  const style = built.textStyles?.[0];
+  assert.ok(style);
+  assert.throws(
+    () =>
+      toDXFR2018({
+        ...built,
+        fonts: [{ ...plain, family: injected }],
+        textStyles: [style],
+      }),
+    /holds no line break/,
   );
 });
 
