@@ -42,6 +42,7 @@ const SURVEY: DrawingSettings = {
   retainXrefLayers: true,
   extendedNames: true,
   proxyGraphics: true,
+  currentLinetype: "ByLayer",
 };
 
 const DIMS = {
@@ -161,6 +162,7 @@ test("toDXF writes each setting in the header, a style by the drawing's own spel
       "$ATTMODE",
       "$EXTNAMES",
       "$PROXYGRAPHICS",
+      "$CELTYPE",
       "$VISRETAIN",
       "$DIMSTYLE",
     ].map((name) => `${name}=${header.get(name)}`),
@@ -182,6 +184,7 @@ test("toDXF writes each setting in the header, a style by the drawing's own spel
       "$ATTMODE=1",
       "$EXTNAMES=1",
       "$PROXYGRAPHICS=1",
+      "$CELTYPE=ByLayer",
       "$VISRETAIN=1",
       "$DIMSTYLE=APL-001X",
     ],
@@ -364,6 +367,7 @@ test("toDWG writes the settings and the current dimension style's variables in i
     "ATTMODE",
     "VISRETAIN",
     "PROXYGRAPHICS",
+    "CELTYPE",
     "flags",
     "DIMCEN",
     "DIMDLI",
@@ -393,6 +397,8 @@ test("toDWG writes the settings and the current dimension style's variables in i
     ATTMODE: 1,
     VISRETAIN: 1,
     PROXYGRAPHICS: 1,
+    // A hard pointer to the ByLayer linetype; Continuous is the next handle.
+    CELTYPE: { code: 5, value: 10 },
     // LWDISPLAY on clears 0x200; XEDIT off sets 0x400; EXTNAMES sets 0x800.
     flags: 0x2c1d,
     DIMCEN: 0.0625,
@@ -408,6 +414,9 @@ test("toDWG writes the settings and the current dimension style's variables in i
   });
   assert.deepEqual(dwgHeader({ ...drawing, settings: { angleBase: 90 } }, ["ANGBASE"]), {
     ANGBASE: Math.PI / 2,
+  });
+  assert.deepEqual(dwgHeader({ ...drawing, settings: {} }, ["CELTYPE"]), {
+    CELTYPE: { code: 5, value: 11 },
   });
   assert.deepEqual(dwgHeader({ ...drawing, settings: { showLineweights: false } }, ["flags"]), {
     flags: 0x2e1d,

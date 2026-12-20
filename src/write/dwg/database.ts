@@ -4701,7 +4701,7 @@ export function buildDatabase(
     ...(drawing.pointStyle && pointHeader(drawing.pointStyle)),
     CLAYER: hardPointer(layerZero),
     TEXTSTYLE: hardPointer(textStyleOf(settings.textStyle).handle),
-    CELTYPE: hardPointer(ltypeContinuous),
+    CELTYPE: hardPointer(settings.currentLinetype === "ByLayer" ? ltypeByLayer : ltypeContinuous),
     CMATERIAL: NO_HARD_POINTER,
     DIMSTYLE:
       current !== undefined

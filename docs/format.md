@@ -60,6 +60,7 @@ one header variable, and a key left out keeps CAD's default.
 | `retainXrefLayers`           | `$VISRETAIN`     | `true`                                                                 |
 | `extendedNames`              | `$EXTNAMES`      | `true`                                                                 |
 | `proxyGraphics`              | `$PROXYGRAPHICS` | `true` or `false`                                                      |
+| `currentLinetype`            | `$CELTYPE`       | `"ByLayer"` or `"Continuous"`, the linetype of a new object            |
 
 Values that would change what tsdraft draws are refused, such as hollow fills or hidden attributes.
 `lint` reports a style the drawing lacks. `continuousDescription` sets the description of

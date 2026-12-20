@@ -650,6 +650,7 @@ export const full: Required<Drawing> & {
     retainXrefLayers: true,
     extendedNames: true,
     proxyGraphics: false,
+    currentLinetype: "ByLayer",
   },
   scales: [
     { name: "1:1", paper: 1, drawing: 1 },

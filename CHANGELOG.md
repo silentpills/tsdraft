@@ -64,7 +64,8 @@ styles, scales and the model tab's page setup. If you handle every `LintRule`, a
   `$ANGBASE`, `$ANGDIR`), `$PLINEGEN`, `$LWDISPLAY`, `$PSLTSCALE`, `$CELTSCALE`, the current
   text style and height (`$TEXTSTYLE`, `$TEXTSIZE`), the current dimension style (`$DIMSTYLE`,
   with the style's dimension variables in the header), `$MIRRTEXT`, `$FILLMODE`, `$ATTMODE`,
-  `$VISRETAIN`, `$EXTNAMES` and `$PROXYGRAPHICS`, in DXF and DWG. A value that would change what
+  `$VISRETAIN`, `$EXTNAMES`, `$PROXYGRAPHICS` and the linetype of a new object (`$CELTYPE`
+  ByLayer), in DXF and DWG. A value that would change what
   tsdraft draws is refused. See [Settings](docs/format.md#settings).
 - Give a dimension style the values a firm's template sets: `dimensionLineColor`,
   `extensionLineColor` and `textColor` ByLayer, `dimensionLineweight` and `extensionLineweight`

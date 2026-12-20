@@ -94,6 +94,11 @@ export interface DrawingSettings {
   readonly extendedNames?: true;
   /** Whether the drawing saves the picture of an object of another program, `$PROXYGRAPHICS`. */
   readonly proxyGraphics?: boolean;
+  /**
+   * The linetype a new object takes, `$CELTYPE`: `"ByLayer"`, its layer's, or `"Continuous"`,
+   * tsdraft's own unless given.
+   */
+  readonly currentLinetype?: "ByLayer" | "Continuous";
 }
 
 /** Every key of the settings, in the order the writers write them. */
@@ -117,6 +122,7 @@ export const SETTINGS_KEYS = [
   "retainXrefLayers",
   "extendedNames",
   "proxyGraphics",
+  "currentLinetype",
 ] as const satisfies readonly (keyof DrawingSettings)[];
 
 /** What each value of a setting must be, by its key, for a message. */
@@ -142,6 +148,7 @@ const SETTING_VALUES: Readonly<Record<keyof DrawingSettings, string>> = {
     "true: a viewport's frozen layers of an xref are kept only while the drawing keeps its own settings for them",
   extendedNames: "true: tsdraft writes names longer than 31 characters",
   proxyGraphics: "true or false",
+  currentLinetype: '"ByLayer" or "Continuous"',
 };
 
 /** True for a whole number of decimals from 0 to 8. */
@@ -175,6 +182,7 @@ interface GivenSettings {
   readonly retainXrefLayers?: unknown;
   readonly extendedNames?: unknown;
   readonly proxyGraphics?: unknown;
+  readonly currentLinetype?: unknown;
 }
 
 /** True when the value given for `key` is what the setting takes. */
@@ -205,6 +213,8 @@ function settingFits(given: GivenSettings, key: keyof DrawingSettings): boolean 
       return value === true;
     case "attributeDisplay":
       return value === "normal" || value === "all";
+    case "currentLinetype":
+      return value === "ByLayer" || value === "Continuous";
     case "polylineLinetypeGeneration":
     case "showLineweights":
     case "paperLinetypeScale":
@@ -290,6 +300,7 @@ export function headerValues(settings: DrawingSettings): HeaderValue[] {
   add("$ATTMODE", 70, s.attributeDisplay && ATTRIBUTE_MODES[s.attributeDisplay]);
   add("$EXTNAMES", 290, flag(s.extendedNames));
   add("$PROXYGRAPHICS", 70, flag(s.proxyGraphics));
+  add("$CELTYPE", 6, s.currentLinetype);
 
   return out;
 }
