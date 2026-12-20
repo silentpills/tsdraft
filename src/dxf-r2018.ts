@@ -66,6 +66,9 @@ import type {
   LeaderStyle,
   Linetype,
   LinetypeMark,
+  ModelLimits,
+  ModelPageSetup,
+  NamedScale,
   Point,
   Text,
   TextStyle,
@@ -180,6 +183,13 @@ import {
   plotStyleNames,
 } from "./plot-styles.ts";
 import { ID_HANDLE_SEED, validIdHandle } from "./handles.ts";
+import {
+  SCALE_LIST_DICTIONARY,
+  scaleEntry,
+  scaleHandle,
+  scaleListHandle,
+  unitScaleIndex,
+} from "./scales.ts";
 import {
   dxfOnce,
   dxfText,
@@ -304,6 +314,15 @@ export function toDXFR2018(
     readable(top),
   ];
 
+  // The model tab's limits: the drawing's own, its extents, or the leading CAD app's default,
+  // which an empty model space's extents are too. The boxer has the box of the list already.
+  const modelLimits = limitsOf(
+    drawing.modelLimits,
+    drawing.modelLimits === "extents" && boxOf(drawing.entities) !== undefined
+      ? [minX, minY, maxX, maxY]
+      : undefined,
+  );
+
   const leaderStyles = drawing.leaderStyles ?? [];
   // Keyed as style names are compared, so a leader that names `notes` takes the style `NOTES`.
   const leaderStylesByKey = new Map(leaderStyles.map((style) => [layerKey(style.name), style]));
@@ -425,6 +444,17 @@ export function toDXFR2018(
     writeClass(g, "RASTERVARIABLES", "AcDbRasterVariables", "ISM", 0, count(1));
     writeClass(g, "IMAGEDEF_REACTOR", "AcDbRasterImageDefReactor", "ISM", 1, count(images.length));
     writeClass(g, "IMAGE", "AcDbRasterImage", "ISM", 2175, count(images.length, true));
+  }
+
+  // A drawing that lists its scales holds a SCALE object for each, as the ODA's converter lists
+  // their class: proxy flags 1153.
+  const scales = drawing.scales ?? [];
+
+  if (scales.length > 0) {
+    writeClass(g, "SCALE", "AcDbScale", "ObjectDBX Classes", 1153, {
+      count: scales.length,
+      entity: false,
+    });
   }
 
   g(0, "ENDSEC");
@@ -1147,6 +1177,12 @@ export function toDXFR2018(
 
   g(3, "ACAD_PLOTSTYLENAME");
   g(350, plotStyleDictionary);
+
+  if (scales.length > 0) {
+    g(3, SCALE_LIST_DICTIONARY);
+    g(350, scaleListHandle());
+  }
+
   const tableDictionary = tableStyleDictionaryHandle();
 
   if (tableStyles.length > 0) {
@@ -1288,6 +1324,8 @@ export function toDXFR2018(
     writeVariables(g, rootDictionary, values);
   }
 
+  if (scales.length > 0) writeScaleList(g, scales, rootDictionary);
+
   if (sheets.length > 0) {
     g(0, "DICTIONARY");
     ownedBy(g, layoutDictionary, rootDictionary);
@@ -1301,10 +1339,15 @@ export function toDXFR2018(
       g(350, sheet.handles.layout);
     }
 
-    // A drawing without plot styles of its own leaves model space's table out, as it always has.
-    const modelTable = drawing.plotStyles ? layoutPlotStyleTable(drawing, {}) : "";
+    // A drawing without plot styles or a page setup of its own leaves model space's table out, as
+    // it always has.
+    const modelTable =
+      drawing.plotStyles || drawing.modelSetup ? layoutPlotStyleTable(drawing, {}) : "";
+
     writeModelLayout(g, modelLayout, layoutDictionary, modelSpace, [minX, minY, maxX, maxY], {
       table: modelTable,
+      setup: drawing.modelSetup,
+      limits: modelLimits,
     });
     sheets.forEach((sheet, index) => {
       writeLayout(g, sheet, layoutDictionary, index + 1, sheetBoxes[index]!, {
@@ -1331,6 +1374,16 @@ export function toDXFR2018(
   point(h, 10, minX, minY);
   h(9, "$EXTMAX");
   point(h, 10, maxX, maxY);
+
+  if (drawing.modelLimits !== undefined) {
+    h(9, "$LIMMIN");
+    h(10, modelLimits[0]);
+    h(20, modelLimits[1]);
+    h(9, "$LIMMAX");
+    h(10, modelLimits[2]);
+    h(20, modelLimits[3]);
+  }
+
   h(9, "$INSUNITS");
   h(70, INSUNITS[drawing.units]);
   h(9, "$MEASUREMENT");
@@ -1429,6 +1482,7 @@ export function toDXFR2018(
     images.length > 0 ||
     underlays.length > 0 ||
     wipeoutCount(drawing) > 0 ||
+    scales.length > 0 ||
     drawing.entities.some((entity) => entity.id !== undefined);
 
   h(5, seeded ? ID_HANDLE_SEED : handle());
@@ -3051,8 +3105,61 @@ const PLOT_MODEL_TYPE = 1024;
 const PLOT_INITIALIZING = 8192;
 
 /**
- * The layout of the model tab. Its page setup names no plotter, so the leading CAD app marks it as
- * one still to be set up, and plots model space with the settings a drafter gives it.
+ * The flags of a page setup the drawing gives the model tab: plot styles, lineweights, viewports
+ * first and the model's. Without "use standard scale" its custom scale, 1:1, is the one it plots at.
+ */
+const MODEL_SETUP_FLAGS =
+  PLOT_MODEL_TYPE | PLOT_VIEWPORTS_FIRST | PLOT_LINEWEIGHTS | PLOT_PLOT_STYLES;
+
+/** The limits of the model tab the leading CAD app gives a new drawing: 0,0 to 12,9. */
+const DEFAULT_LIMITS = [0, 0, 12, 9] as const;
+
+/**
+ * The model tab's limits: the drawing's own rectangle, the model's extents, or the default, which
+ * is also the extents of a model space that holds nothing.
+ */
+function limitsOf(
+  limits: ModelLimits | undefined,
+  extents: readonly [number, number, number, number] | undefined,
+): readonly [number, number, number, number] {
+  if (limits === undefined) return DEFAULT_LIMITS;
+
+  return limits === "extents" ? (extents ?? DEFAULT_LIMITS) : limits;
+}
+
+/**
+ * The drawing's scales: the dictionary `ACAD_SCALELIST`, which keys each as the leading CAD app
+ * keys its own, `A0` and on, and a SCALE object for each, at the handle of its name. The first of
+ * 1:1 is the unit scale.
+ */
+function writeScaleList(g: Group, scales: readonly NamedScale[], root: string): void {
+  const dictionary = scaleListHandle();
+  g(0, "DICTIONARY");
+  ownedBy(g, dictionary, root);
+  g(100, "AcDbDictionary");
+  g(281, 1);
+  scales.forEach((scale, index) => {
+    g(3, scaleEntry(index));
+    g(350, scaleHandle(scale.name));
+  });
+  const unit = unitScaleIndex(scales);
+  scales.forEach((scale, index) => {
+    g(0, "SCALE");
+    ownedBy(g, scaleHandle(scale.name), dictionary);
+    g(100, "AcDbScale");
+    g(70, 0);
+    g(300, dxfOnce(scale.name));
+    g(140, scale.paper); // paper units
+    g(141, scale.drawing); // drawing units
+    g(290, index === unit ? 1 : 0); // the unit scale
+  });
+}
+
+/**
+ * The layout of the model tab. Without a page setup of the drawing's it names no plotter, so the
+ * leading CAD app marks it as one still to be set up, and plots model space with the settings a
+ * drafter gives it. A page setup of the drawing's plots the extents of model space on
+ * `DWG To PDF.pc3` at a custom scale of 1:1, with plot styles and lineweights.
  */
 function writeModelLayout(
   g: Group,
@@ -3060,33 +3167,63 @@ function writeModelLayout(
   dictionary: string,
   modelSpace: string,
   box: readonly [number, number, number, number],
-  { table }: { readonly table: string },
+  {
+    table,
+    setup,
+    limits,
+  }: {
+    readonly table: string;
+    readonly setup: ModelPageSetup | undefined;
+    readonly limits: readonly [number, number, number, number];
+  },
 ): void {
   g(0, "LAYOUT");
   ownedBy(g, handle, dictionary);
   g(100, "AcDbPlotSettings");
-  g(1, ""); // page setup name
-  g(2, "none_device");
-  g(4, ""); // paper size
-  g(6, ""); // plot view
+  const paper = setup?.paper === undefined ? undefined : paperInfo(setup.paper);
 
-  for (const code of [40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 140, 141]) g(code, 0);
+  if (setup === undefined) {
+    g(1, ""); // page setup name
+    g(2, "none_device");
+    g(4, ""); // paper size
+    g(6, ""); // plot view
+
+    for (const code of [40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 140, 141]) g(code, 0);
+  } else {
+    g(1, dxfOnce(setup.name));
+    g(2, PLOTTER);
+    g(4, paper?.media ?? "");
+    g(6, ""); // plot view
+    const mm = (length: number): number => (paper ? paperMillimetres(length, paper.units) : 0);
+    const [left, bottom, right, top] = paper ? mediumMargins(paper) : [0, 0, 0, 0];
+    g(40, mm(left));
+    g(41, mm(bottom));
+    g(42, mm(right));
+    g(43, mm(top));
+    g(44, mm(paper?.medium.width ?? 0));
+    g(45, mm(paper?.medium.height ?? 0));
+
+    for (const code of [46, 47, 48, 49, 140, 141]) g(code, 0);
+  }
+
   g(142, 1);
   g(143, 1);
   g(
     70,
-    PLOT_INITIALIZING |
-      PLOT_MODEL_TYPE |
-      PLOT_VIEWPORTS_FIRST |
-      PLOT_LINEWEIGHTS |
-      PLOT_PLOT_STYLES |
-      PLOT_USE_STANDARD_SCALE,
+    setup === undefined
+      ? PLOT_INITIALIZING |
+          PLOT_MODEL_TYPE |
+          PLOT_VIEWPORTS_FIRST |
+          PLOT_LINEWEIGHTS |
+          PLOT_PLOT_STYLES |
+          PLOT_USE_STANDARD_SCALE
+      : MODEL_SETUP_FLAGS,
   );
-  g(72, 0); // paper units: inches
-  g(73, 0); // rotation
-  g(74, 0); // plot area: the display
+  g(72, paper?.units === "mm" ? 1 : 0); // paper units: inches, or millimetres
+  g(73, paper?.medium.rotation ?? 0); // rotation
+  g(74, setup === undefined ? 0 : 1); // plot area: the display, or the extents
   g(7, table); // plot style table
-  g(75, 0); // standard scale: fit
+  g(75, setup === undefined ? 0 : 16); // standard scale: fit, or 1:1
   g(147, 1); // scale factor
   g(76, 0); // shade plot: as displayed
   g(77, 2); // shade plot resolution: normal
@@ -3097,10 +3234,10 @@ function writeModelLayout(
   g(1, "Model");
   g(70, 1); // linetypes scale to paper
   g(71, 0); // the first tab
-  g(10, 0); // limits
-  g(20, 0);
-  g(11, 12);
-  g(21, 9);
+  g(10, limits[0]);
+  g(20, limits[1]);
+  g(11, limits[2]);
+  g(21, limits[3]);
   point3(g, 12, 0, 0, 0); // insertion base
   point3(g, 14, box[0], box[1], 0); // extents
   point3(g, 15, box[2], box[3], 0);

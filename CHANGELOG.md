@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-Draw to a firm's own CAD standard: its TrueType faces, paper, plot style tables and named plot
-styles. If you handle every `LintRule`, add `"plot-style"`.
+Draw to a firm's own CAD standard: its TrueType faces, paper, plot style tables, named plot
+styles, scales and the model tab's page setup. If you handle every `LintRule`, add
+`"plot-style"` and `"scale-list"`.
 
 - Set a text style in any static TrueType face, of any weight. `readFontFace(file, bytes)`
   measures it, `createDrawing({ fonts })` registers the list, and `textStyle({ font: file })`
@@ -74,6 +75,18 @@ styles. If you handle every `LintRule`, add `"plot-style"`.
 - `asStandard: true` on one dimension style and one leader style gives the leading CAD app's own
   `Standard` style of each kind that style's values.
 - `createDrawing({ continuousDescription: "" })` sets the description of `Continuous`.
+- List a firm's scales with `createDrawing({ scales: [{ name, paper, drawing }] })`, such as
+  `{ name: '1" = 20\'', paper: 1, drawing: 20 }`. DXF and DWG hold them as `ACAD_SCALELIST`, keyed
+  `A0` and on, with a `SCALE` object for each at the handle of its name, `scaleHandle(name)`, and
+  the `SCALE` class. The first of 1:1 is the unit scale. `lint` reports a scale without a name,
+  with a size of 0 or less, or listed twice, with the new rule `scale-list`. Breaking: exhaustive
+  checks of `LintRule` need `"scale-list"`. See [The scale list](docs/layouts.md#the-scale-list).
+- Name the model tab's page setup with `createDrawing({ modelSetup: { name, paper? } })`, in a
+  drawing with a layout. It plots the extents of model space on `DWG To PDF.pc3` at a custom
+  1:1 with the drawing's plot style table, flags 1696. See [The model tab](docs/layouts.md#the-model-tab).
+- Set the model limits, `$LIMMIN` and `$LIMMAX` and the model tab's, with
+  `createDrawing({ modelLimits: "extents" })` or `[minX, minY, maxX, maxY]`.
+- Drawings without these options are written byte for byte as before.
 - The DWG reader and editor decode an entity that has a plot style of its own. In a DWG of 2007
   or later its plot style flags follow its shadow flags. They were read before its material flags.
 

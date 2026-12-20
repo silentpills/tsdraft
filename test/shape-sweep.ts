@@ -651,6 +651,12 @@ export const full: Required<Drawing> & {
     extendedNames: true,
     proxyGraphics: false,
   },
+  scales: [
+    { name: "1:1", paper: 1, drawing: 1 },
+    { name: `1" = 20'`, paper: 1, drawing: 20 },
+  ],
+  modelSetup: { name: "MODEL", paper: { name: "APOLLO 18X26", width: 26, height: 18 } },
+  modelLimits: [0, 0, 100, 80],
   pointStyle: { figure: "cross", circle: true, square: true, size: { percent: 10 } },
   linetypes: [
     {

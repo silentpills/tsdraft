@@ -222,6 +222,8 @@ entity uses any other lineweight.
 - **Description.** Keep a layer's `description` to 255 characters with no control character.
 - **Plot style.** `plot-style` reports a style that is not one of the drawing's `plotStyles.named`.
   It also reports a page setup's table of the other mode, `.ctb` against `.stb`.
+- **Scale list.** `scale-list` reports a scale without a name, with a size of 0 or
+  less, or whose name the list holds already. See [The scale list](layouts.md#the-scale-list).
 
 **R12** supports only `Continuous`, with no linetype scale, lineweights or layer states. Entities
 draw ByLayer without individual color, linetype or lineweight. R12 uses `Standard` text, left on the

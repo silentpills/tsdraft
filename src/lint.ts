@@ -44,6 +44,7 @@ import type {
   Block,
   DimensionStyle,
   Drawing,
+  NamedScale,
   DxfVersion,
   Entity,
   Hatch,
@@ -71,6 +72,7 @@ import { exactKey, imagePathKey, imageReactorHandle, imageVectors } from "./imag
 import { underlayVectors } from "./underlays.ts";
 import { written } from "./format.ts";
 import { validIdHandle } from "./handles.ts";
+import { scaleHandle, scaleListHandle } from "./scales.ts";
 import { frozenXrefLayer, validLayoutHandles, validViewportView, viewReaches } from "./layouts.ts";
 import {
   leaderArrowheadHandles,
@@ -214,6 +216,11 @@ import {
   REGISTERED_FACE,
   registeredFaceProblem,
   plotStylesProblem,
+  scaleListProblems,
+  modelSetupProblem,
+  modelLimitsProblem,
+  MODEL_SETUP_SHEET,
+  R12_PAGE_SETUPS,
   plotStyleUseProblem,
   textAlignProblem,
   hasParagraphCode,
@@ -324,6 +331,7 @@ export type LintRule =
   | "block-cycle"
   | "layout"
   | "plot-style"
+  | "scale-list"
   | "duplicate-layout"
   | "viewport"
   | "link"
@@ -1077,6 +1085,50 @@ export function lintWithin(drawing: Drawing, options: LintOptions, most: number)
     }
   }
 
+  // The scale list, the model tab's page setup and its limits, which the writers hold as given.
+  const scaleList: unknown = drawing.scales;
+  // A sound list's dictionary and scales take the handles of their names, claimed with the others'.
+  let scalesClaimed: readonly NamedScale[] = [];
+
+  if (scaleList !== undefined) {
+    const problems = r12
+      ? [{ message: `scales: ${R12_PAGE_SETUPS}`, item: "scales" }]
+      : scaleListProblems(drawing);
+
+    if (problems.length === 0) {
+      // SAFETY: `scaleListProblems` finds nothing wrong only with a list of scales.
+      scalesClaimed = scaleList as readonly NamedScale[];
+    }
+
+    for (const { message, item } of problems) {
+      out.push({ rule: "scale-list", severity: "error", message, item });
+    }
+  }
+
+  const modelSetup: unknown = drawing.modelSetup;
+
+  if (modelSetup !== undefined) {
+    const problem = r12
+      ? `modelSetup: ${R12_PAGE_SETUPS}`
+      : (modelSetupProblem(drawing) ??
+        (Array.isArray(drawing.layouts) && drawing.layouts.length > 0
+          ? undefined
+          : MODEL_SETUP_SHEET));
+
+    if (problem)
+      out.push({ rule: "layout", severity: "error", message: problem, item: "modelSetup" });
+  }
+
+  const modelLimits: unknown = drawing.modelLimits;
+
+  if (modelLimits !== undefined) {
+    const problem = r12 ? `modelLimits: ${R12_PAGE_SETUPS}` : modelLimitsProblem(drawing);
+
+    if (problem) {
+      out.push({ rule: "layout", severity: "error", message: problem, item: "modelLimits" });
+    }
+  }
+
   const pointStyle: unknown = drawing.pointStyle;
 
   if (pointStyle !== undefined) {
@@ -1671,6 +1723,22 @@ export function lintWithin(drawing: Drawing, options: LintOptions, most: number)
       ? idHandleProblem(id, other.id, handle)
       : handleProblem(what, other.what, handle);
   };
+
+  if (scalesClaimed.length > 0) {
+    const named: [handle: string, what: string][] = [
+      [scaleListHandle(), "the dictionary of scales"],
+      ...scalesClaimed.map((scale): [string, string] => [
+        scaleHandle(scale.name),
+        `the scale ${shown(scale.name)}`,
+      ]),
+    ];
+
+    for (const [handle, what] of named) {
+      const taken = claim(handle, what);
+
+      if (taken) out.push({ rule: "id-handle", severity: "error", message: taken });
+    }
+  }
 
   const undefinedLayer = (layer: string): string | undefined => {
     if (seen.has(layerKey(layer))) return undefined;

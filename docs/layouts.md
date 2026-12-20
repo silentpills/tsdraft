@@ -172,6 +172,36 @@ d.line([0, 0], [10, 0], { plotStyle: "Screened_50" });
 A drawing that plots by color names a `.ctb` table, and one with named styles a `.stb`. `lint`
 reports the other, and a style the drawing does not list, under the rule `plot-style`.
 
+#### The model tab
+
+Give `modelSetup` to name the model tab's page setup, as a firm's template does. It needs a
+layout, since the model tab's page setup is held in its layout object.
+
+```ts
+const d = createDrawing({
+  units: "ftUS",
+  plotStyles: { table: "Apollo.ctb" },
+  modelSetup: { name: "APOLLO MODEL" },
+  modelLimits: "extents",
+});
+```
+
+| Setting          | Value                                                     |
+| ---------------- | --------------------------------------------------------- |
+| Name             | `modelSetup.name`, with the rules of a layout's name      |
+| Plotter          | `DWG To PDF.pc3`                                          |
+| Paper            | `modelSetup.paper`, as a layout's. Missing, none is named |
+| What to plot     | The extents of model space                                |
+| Scale            | A custom 1:1, flags 1696: plot styles, lineweights, model |
+| Plot style table | The drawing's `plotStyles.table`, or `monochrome.ctb`     |
+
+Without `modelSetup`, the model tab keeps a page setup with no plotter. The leading CAD app sets it
+up on the first plot.
+
+`modelLimits` sets `$LIMMIN`, `$LIMMAX` and the model tab's limits. Give `"extents"` for the box
+of what model space holds, or `[minX, minY, maxX, maxY]` in drawing units. Missing, or the extents
+of an empty model space, they are 0,0 to 12,9.
+
 ### Names
 
 Choose a unique tab name from 1 to 255 characters. The `LAYOUT` command rejects longer names.
@@ -212,6 +242,27 @@ viewport is locked against zooming, like a locked `MVIEW` in the leading CAD app
 | 1:50          | `50`    |
 
 At 1:50, one inch of paper shows 50 inches, or 1,270 mm, in the model.
+
+#### The scale list
+
+Give `scales` to list a firm's scales in place of the leading CAD app's own. It offers them for a
+viewport and for annotation, in the order given.
+
+```ts
+const d = createDrawing({
+  units: "ftUS",
+  scales: [
+    { name: "1:1", paper: 1, drawing: 1 },
+    { name: `1" = 20'`, paper: 1, drawing: 20 },
+    { name: `1" = 2,000'`, paper: 1, drawing: 2000 },
+  ],
+});
+```
+
+`paper` units of the paper show `drawing` units of the model. The first scale of 1:1 is the unit
+scale, which that app keeps whatever else is deleted.
+
+Without the list, that app offers its own: architectural scales in inches.
 
 The file stores rectangle height and visible model height. The CAD app divides the first by the
 second to get the scale. `viewportView(viewport, paperUnits, units)` calculates the model height
@@ -396,6 +447,10 @@ it checks whether any model geometry reaches into the rotated rectangle.
 | Twist                  | One full turn or more in either direction. DXF stores degrees and DWG stores radians. |
 | Frozen layer           | The drawing has no such layer.                                                        |
 
+`scale-list` reports a scale with no name, a size of 0 or less, or a name the list already holds
+in either case of A–Z. `layout` reports `modelSetup` in a drawing without a layout, and limits
+whose minimum is not below their maximum.
+
 ## Handles
 
 `layoutHandles(name)` returns stable handles for the layout, its block record, both DXF block
@@ -414,3 +469,7 @@ the whole-sheet viewport. `$TILEMODE` is 0, so the drawing opens on its first la
 
 With no layouts, the writer keeps the original file structure. The leading CAD app supplies its
 usual two empty layouts.
+
+A drawing with `scales` holds the dictionary `ACAD_SCALELIST`, keyed `A0` and on, with a `SCALE`
+object for each scale. `scaleListHandle()` and `scaleHandle(name)` give their handles, from the
+names, with A–Z in lower case.

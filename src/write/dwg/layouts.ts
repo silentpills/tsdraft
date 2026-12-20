@@ -113,3 +113,9 @@ export const VIEW_STATUS = 0x8000 | 0x40 | 0x20;
  */
 export const PLOT_FLAGS = 16 | 32 | 128 | 512;
 export const MODEL_PLOT_FLAGS = PLOT_FLAGS | 1024 | 8192;
+
+/**
+ * The flags of a page setup the drawing gives the model tab: 32, 128, 512 and 1024, without 16, so
+ * it plots at its custom scale.
+ */
+export const MODEL_SETUP_FLAGS = 32 | 128 | 512 | 1024;

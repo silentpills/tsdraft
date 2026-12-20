@@ -86,6 +86,7 @@ import {
 import { BUILT_IN_LINETYPES, builtInLinetype, libraryLinetype } from "./linetypes.ts";
 import { DATE_FORM, dateProblem } from "./dates.ts";
 import { settingsProblems, type DrawingSettings } from "./settings.ts";
+import { scaleHandle, scaleListHandle } from "./scales.ts";
 import { arcsAlong, cloud, donut, MAX_CLOUD_ARCS, rounded } from "./polylines.ts";
 import {
   edgeLoopProblems,
@@ -178,6 +179,10 @@ import {
   plotStyleProblem,
   layerDescriptionProblem,
   plotStylesProblem,
+  scaleListProblems,
+  modelSetupProblem,
+  modelLimitsProblem,
+  R12_PAGE_SETUPS,
   plotStyleUseProblem,
   polylineSidesProblems,
   R12_ONLY,
@@ -2036,6 +2041,15 @@ export interface Drawing {
    * angles, the current styles and switches of its display. None changes what tsdraft draws.
    */
   readonly settings?: DrawingSettings;
+  /**
+   * The scales the leading CAD app lists for a viewport and for annotation, in order, in place of
+   * its own: `ACAD_SCALELIST`. The first of 1:1 is its unit scale. R2018 only.
+   */
+  readonly scales?: readonly NamedScale[];
+  /** The page setup of the model tab, in a drawing with a layout. R2018 only. */
+  readonly modelSetup?: ModelPageSetup;
+  /** The limits of the model tab, `$LIMMIN` and `$LIMMAX`. Missing, 0,0 to 12,9. R2018 only. */
+  readonly modelLimits?: ModelLimits;
 }
 
 /**
@@ -2061,6 +2075,50 @@ export interface PlotStyles {
    */
   readonly named?: readonly string[];
 }
+
+/**
+ * A scale the leading CAD app lists for a viewport and for annotation, by its name: `paper` units
+ * of the paper show `drawing` units of the model. A firm's standard lists its own, with paper
+ * inches and model feet.
+ *
+ * ```ts
+ * { name: "1:1", paper: 1, drawing: 1 }
+ * { name: `1" = 20'`, paper: 1, drawing: 20 }
+ * ```
+ */
+export interface NamedScale {
+  /** 1 to 255 characters, with no space at either end. A to Z name one scale in either case. */
+  readonly name: string;
+  readonly paper: number;
+  readonly drawing: number;
+}
+
+/**
+ * The page setup of the model tab, by its name in the leading CAD app's page setup manager. It
+ * plots on `DWG To PDF.pc3` with the drawing's plot style table and lineweights, the extents of
+ * the model at 1:1.
+ *
+ * ```ts
+ * { name: "APOLLO MODEL" }
+ * { name: "APOLLO MODEL", paper: { name: "APOLLO 18X26", width: 26, height: 18 } }
+ * ```
+ */
+export interface ModelPageSetup {
+  readonly name: string;
+  /**
+   * One of `PAPERS`, or a custom size, as a layout's. Missing, the page setup names no paper, and
+   * that app takes the plotter's own.
+   */
+  readonly paper?: LayoutPaper;
+}
+
+/**
+ * The limits of the model tab: `"extents"`, the box of what model space holds as the writers
+ * work it out, or a rectangle `[minX, minY, maxX, maxY]` in drawing units.
+ */
+export type ModelLimits =
+  | "extents"
+  | readonly [minX: number, minY: number, maxX: number, maxY: number];
 
 /** The figure a point plots as: a dot, nothing, a +, a ×, or a tick up from the point. */
 export type PointFigure = "dot" | "none" | "plus" | "cross" | "tick";
@@ -2181,6 +2239,22 @@ export interface DrawingOptions<
   readonly settings?: DrawingSettings;
   /** The description of the linetype `Continuous`. Defaults to `"Solid line"`. R2018 only. */
   readonly continuousDescription?: string;
+  /**
+   * The scales the leading CAD app lists for a viewport and for annotation, in order, in place of
+   * its own, such as `[{ name: "1:1", paper: 1, drawing: 1 }, { name: '1" = 20\'', paper: 1,
+   * drawing: 20 }]`. The first of 1:1 is its unit scale. R2018 only.
+   */
+  readonly scales?: readonly NamedScale[];
+  /**
+   * The page setup of the model tab, such as `{ name: "APOLLO MODEL" }`, in a drawing with a
+   * layout. R2018 only.
+   */
+  readonly modelSetup?: ModelPageSetup;
+  /**
+   * The limits of the model tab: `"extents"`, or `[minX, minY, maxX, maxY]` in drawing units.
+   * Missing, 0,0 to 12,9. R2018 only.
+   */
+  readonly modelLimits?: ModelLimits;
 }
 
 /**
@@ -4271,6 +4345,10 @@ export class DrawingBuilder<
   readonly #fonts: readonly TextFont[] = [];
   /** The plot style table and named styles `createDrawing({ plotStyles })` gives. */
   readonly #plotStyles: PlotStyles | undefined;
+  /** The scales, page setup of the model tab and model limits `createDrawing` gives. */
+  readonly #scales: readonly NamedScale[] | undefined;
+  readonly #modelSetup: ModelPageSetup | undefined;
+  readonly #modelLimits: ModelLimits | undefined;
   /** The standard the drawing is drawn to, with its entries by name as the leading CAD app compares them. */
   readonly #standard: Drawn | undefined;
   /** Keyed by `layerKey`, because the leading CAD app ignores case in layer names. */
@@ -4470,6 +4548,64 @@ export class DrawingBuilder<
       for (const name of plotStyleNames({ plotStyles: this.#plotStyles })) {
         this.#claim(plotStyleHandle(name), `the plot style ${JSON.stringify(name)}`, undefined, []);
       }
+    }
+
+    const scales = options.scales;
+
+    if (scales !== undefined) {
+      if (dxf === "R12") throw new Error(`scales: ${R12_PAGE_SETUPS}`);
+      const [problem] = scaleListProblems({ scales });
+
+      if (problem) throw new Error(problem.message);
+      // Plain copies, which hold the fields given.
+      this.#scales = scales.map(({ name, paper, drawing }) => ({ name, paper, drawing }));
+      this.#claim(scaleListHandle(), "the dictionary of scales", undefined, []);
+
+      for (const scale of this.#scales) {
+        this.#claim(
+          scaleHandle(scale.name),
+          `the scale ${JSON.stringify(scale.name)}`,
+          undefined,
+          [],
+        );
+      }
+    }
+
+    const modelSetup = options.modelSetup;
+
+    if (modelSetup !== undefined) {
+      if (dxf === "R12") throw new Error(`modelSetup: ${R12_PAGE_SETUPS}`);
+      const problem = modelSetupProblem({ modelSetup });
+
+      if (problem) throw new Error(problem);
+      const { name, paper } = modelSetup;
+
+      // A custom size is kept as plain data, with the fields it has.
+      const setupPaper: LayoutPaper | undefined =
+        paper === undefined || isString(paper)
+          ? paper
+          : {
+              name: paper.name,
+              width: paper.width,
+              height: paper.height,
+              ...(paper.units !== undefined && { units: paper.units }),
+              ...(paper.media !== undefined && { media: paper.media }),
+            };
+
+      this.#modelSetup = { name, ...(setupPaper !== undefined && { paper: setupPaper }) };
+    }
+
+    const modelLimits = options.modelLimits;
+
+    if (modelLimits !== undefined) {
+      if (dxf === "R12") throw new Error(`modelLimits: ${R12_PAGE_SETUPS}`);
+      const problem = modelLimitsProblem({ modelLimits });
+
+      if (problem) throw new Error(problem);
+      this.#modelLimits =
+        modelLimits === "extents"
+          ? modelLimits
+          : [modelLimits[0], modelLimits[1], modelLimits[2], modelLimits[3]];
     }
 
     this.units = units;
@@ -9281,6 +9417,12 @@ export class DrawingBuilder<
 
     if (this.#continuous !== undefined)
       drawing = { ...drawing, continuousDescription: this.#continuous };
+
+    if (this.#scales) drawing = { ...drawing, scales: this.#scales };
+
+    if (this.#modelSetup) drawing = { ...drawing, modelSetup: this.#modelSetup };
+
+    if (this.#modelLimits) drawing = { ...drawing, modelLimits: this.#modelLimits };
 
     return drawing;
   }

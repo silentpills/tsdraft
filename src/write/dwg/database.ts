@@ -217,6 +217,7 @@ import {
 } from "../../plot-styles.ts";
 import {
   MODEL_PLOT_FLAGS,
+  MODEL_SETUP_FLAGS,
   pageSetup,
   paperOf,
   PLOT_FLAGS,
@@ -225,6 +226,14 @@ import {
   VIEW_STATUS,
 } from "./layouts.ts";
 import { autocadFold } from "./names.ts";
+import { paperInfo } from "../../papers.ts";
+import {
+  SCALE_LIST_DICTIONARY,
+  scaleEntry,
+  scaleHandle,
+  scaleListHandle,
+  unitScaleIndex,
+} from "../../scales.ts";
 import { arcRadians, capped, dxfDouble, dxfNumber, radians, round6 } from "./numbers.ts";
 import { encodeObject } from "./object-frame.ts";
 import * as S from "../../read/dwg/object-schemas.ts";
@@ -1793,6 +1802,9 @@ export function buildDatabase(
 
   const layoutDictionary = sheets.length > 0 ? next() : 0;
   const modelLayout = sheets.length > 0 ? next() : 0;
+  // The drawing's scales, whose dictionary and objects take the handles of their names.
+  const scales = drawing.scales ?? [];
+  const scaleDictionary = named(scaleListHandle());
   const activeViewport = next();
   const viewportTable = next();
   const ltypeByBlock = next();
@@ -2054,6 +2066,7 @@ export function buildDatabase(
     sheets.length > 0 ||
     dimensionStyles.length > 0 ||
     leaderStyles.length > 0 ||
+    scales.length > 0 ||
     drawing.entities.some((e) => e.id !== undefined);
 
   const handSeed = hasNames ? ID_HANDLE_SEED : seed;
@@ -2245,6 +2258,21 @@ export function buildDatabase(
     drawnTables,
   );
 
+  // The model tab's limits: the drawing's own, its extents, or the leading CAD app's default,
+  // which an empty model space's extents, held the wrong way round, are too.
+  const givenLimits = drawing.modelLimits;
+  const emptyModel = extents.min[0]! > extents.max[0]!;
+
+  const modelLimits =
+    givenLimits === undefined || (givenLimits === "extents" && emptyModel)
+      ? { min: [0, 0], max: [12, 9] }
+      : givenLimits === "extents"
+        ? { min: extents.min.slice(0, 2), max: extents.max.slice(0, 2) }
+        : {
+            min: [dxfDouble(givenLimits[0]), dxfDouble(givenLimits[1])],
+            max: [dxfDouble(givenLimits[2]), dxfDouble(givenLimits[3])],
+          };
+
   const out = new ObjectStream();
 
   const tableRecord = (handle: number, table: number, name: string): Rec => ({
@@ -2294,6 +2322,7 @@ export function buildDatabase(
         ...(leaderStyles.length > 0 ? [["ACAD_MLEADERSTYLE", leaderDictionary] as const] : []),
         ...(namedStyles ? [["ACAD_PLOTSTYLENAME", plotStyleDictionary] as const] : []),
         ...(placedUnderlays.length > 0 ? [[UNDERLAY_DICTIONARY, underlayDictionary] as const] : []),
+        ...(scales.length > 0 ? [[SCALE_LIST_DICTIONARY, scaleDictionary] as const] : []),
         ...(tableStyles.length > 0 ? [["ACAD_TABLESTYLE", tableDictionary] as const] : []),
         ...(wipeouts > 0 ? [["ACAD_WIPEOUT_VARS", wipeoutVariables] as const] : []),
         ...(hasVariables ? [["AcDbVariableDictionary", variableDictionary] as const] : []),
@@ -2336,7 +2365,41 @@ export function buildDatabase(
     underlays: placedUnderlays.length > 0,
     variables: hasVariables,
     plotStyles: namedStyles,
+    scales: scales.length > 0,
   });
+
+  // The scales: `ACAD_SCALELIST`, keyed as the leading CAD app keys its own, and a SCALE for each.
+  if (scales.length > 0) {
+    const entries = scales.map((scale): [string, number] => [
+      scale.name,
+      named(scaleHandle(scale.name)),
+    ]);
+
+    out.add(
+      scaleDictionary,
+      S.TYPE.DICTIONARY,
+      S.DICTIONARY_FIELDS,
+      dictionary(
+        scaleDictionary,
+        softPointer(rootDictionary),
+        [softPointer(rootDictionary)],
+        entries.map(([, handle], index): [string, number] => [scaleEntry(index), handle]),
+      ),
+    );
+    const unit = unitScaleIndex(scales);
+
+    entries.forEach(([name, handle], index) => {
+      const scale = scales[index]!;
+      out.add(handle, classNumbers.SCALE, S.SCALE_FIELDS, {
+        ...objectHead(handle, softPointer(scaleDictionary), [softPointer(scaleDictionary)]),
+        flags: 0,
+        name: dwgText(name),
+        paperUnits: dxfDouble(scale.paper),
+        drawingUnits: dxfDouble(scale.drawing),
+        unitScale: index === unit ? 1 : 0,
+      });
+    });
+  }
 
   // The dictionary of plot style names, with `Normal` its default, and a placeholder for each.
   if (namedStyles) {
@@ -4445,29 +4508,37 @@ export function buildDatabase(
   });
 
   if (sheets.length > 0) {
+    // The page setup the drawing gives the model tab plots its extents at a custom scale of 1:1
+    // on `DWG To PDF.pc3`, on its paper where it names one, as tsdraft's DXF holds it.
+    const setup = drawing.modelSetup;
+    const paper = setup?.paper === undefined ? undefined : paperInfo(setup.paper);
+    const sizes = paper && pageSetup(paper);
+
     out.add(
       modelLayout,
       S.TYPE.LAYOUT,
       S.LAYOUT_FIELDS,
       layoutRecord(modelLayout, {
-        printer: "none_device",
-        plotFlags: MODEL_PLOT_FLAGS,
-        leftMargin: 0,
-        bottomMargin: 0,
-        rightMargin: 0,
-        topMargin: 0,
-        paperWidth: 0,
-        paperHeight: 0,
-        paperSize: "",
-        paperUnits: 0,
-        plotType: 0, // the display
-        // A drawing without plot styles of its own leaves model space's table out.
-        styleSheet: drawing.plotStyles ? layoutPlotStyleTable(drawing, {}) : "",
-        scaleType: 0, // fit
+        printer: setup ? PLOTTER : "none_device",
+        plotFlags: setup ? MODEL_SETUP_FLAGS : MODEL_PLOT_FLAGS,
+        leftMargin: sizes?.margins[0] ?? 0,
+        bottomMargin: sizes?.margins[1] ?? 0,
+        rightMargin: sizes?.margins[2] ?? 0,
+        topMargin: sizes?.margins[3] ?? 0,
+        paperWidth: sizes?.width ?? 0,
+        paperHeight: sizes?.height ?? 0,
+        paperSize: paper?.media ?? "",
+        paperUnits: paper?.units === "mm" ? 1 : 0,
+        plotRotation: sizes?.rotation ?? 0,
+        plotType: setup ? 1 : 0, // the extents, or the display
+        // A drawing without plot styles or a page setup of its own leaves model space's table out.
+        styleSheet: drawing.plotStyles || setup ? layoutPlotStyleTable(drawing, {}) : "",
+        scaleType: setup ? 16 : 0, // 1:1, or fit
+        ...(setup && { pageSetupName: dwgText(setup.name) }),
         name: "Model",
         tabOrder: 0,
-        limitsMin: [0, 0],
-        limitsMax: [12, 9],
+        limitsMin: modelLimits.min,
+        limitsMax: modelLimits.max,
         extentsMin: extents.min,
         extentsMax: extents.max,
         viewportCount: 0,
@@ -4626,6 +4697,7 @@ export function buildDatabase(
     TDUPDATE_ms: date.ms,
     HANDSEED: { code: 0, value: handSeed },
     LTSCALE: dxfDouble(drawing.linetypeScale ?? 1),
+    ...(givenLimits !== undefined && { LIMMIN: modelLimits.min, LIMMAX: modelLimits.max }),
     ...(drawing.pointStyle && pointHeader(drawing.pointStyle)),
     CLAYER: hardPointer(layerZero),
     TEXTSTYLE: hardPointer(textStyleOf(settings.textStyle).handle),
@@ -4724,6 +4796,7 @@ export function buildDatabase(
           })
         : []),
       ...(namedStyles ? [plotStyleClass(classNumbers)] : []),
+      ...(scales.length > 0 ? [scaleClass(classNumbers, scales.length)] : []),
     ],
     handSeed,
     measurement:
@@ -4804,7 +4877,8 @@ type ClassNumbers = Readonly<
     | "ACAD_TABLE"
     | "PDFDEFINITION"
     | "PDFUNDERLAY"
-    | "ACDBDICTIONARYWDFLT",
+    | "ACDBDICTIONARYWDFLT"
+    | "SCALE",
     number
   >
 >;
@@ -4812,9 +4886,9 @@ type ClassNumbers = Readonly<
 /**
  * The number of each class, which is each object's type (spec 20.3 and 10.2): from 500 in the
  * order of the list, the leaders' first, then the images', the jogged radius dimension's, the
- * wipeouts', the arc length dimension's, the tables' and the underlays', each group where the
- * drawing has it. The variables' class is the wipeouts' third, or the underlays' where the drawing
- * has variables and no wipeouts.
+ * wipeouts', the arc length dimension's, the tables', the underlays', the plot style names' and
+ * the scales', each group where the drawing has it. The variables' class is the wipeouts' third,
+ * or the underlays' where the drawing has variables and no wipeouts.
  */
 function classNumbersOf(has: {
   readonly leaders: boolean;
@@ -4826,6 +4900,7 @@ function classNumbersOf(has: {
   readonly underlays: boolean;
   readonly variables: boolean;
   readonly plotStyles: boolean;
+  readonly scales: boolean;
 }): ClassNumbers {
   let next: number = LEADER_CLASS.MLEADERSTYLE;
 
@@ -4845,6 +4920,7 @@ function classNumbersOf(has: {
   const table = take(has.tables, 2);
   const underlay = take(has.underlays, has.wipeouts || !has.variables ? 2 : 3);
   const plotStyles = take(has.plotStyles, 1);
+  const scale = take(has.scales, 1);
 
   return {
     ...LEADER_CLASS,
@@ -4862,6 +4938,7 @@ function classNumbersOf(has: {
     PDFDEFINITION: underlay,
     PDFUNDERLAY: underlay + 1,
     ACDBDICTIONARYWDFLT: plotStyles,
+    SCALE: scale,
   };
 }
 
@@ -4881,6 +4958,27 @@ function plotStyleClass(numbers: ClassNumbers): Rec {
     instanceCount: 1,
     dwgVersion: 22,
     maintenanceVersion: 42,
+    unknown1: 0,
+    unknown2: 0,
+  };
+}
+
+/**
+ * The class of the scales of `ACAD_SCALELIST`, as the ODA's converter lists it: proxy flags 1153,
+ * version 27 and maintenance version 1, with how many the drawing holds.
+ */
+function scaleClass(numbers: ClassNumbers, count: number): Rec {
+  return {
+    classNumber: numbers.SCALE,
+    proxyFlags: 1153,
+    appName: "ObjectDBX Classes",
+    cppName: "AcDbScale",
+    dxfName: "SCALE",
+    wasZombie: 0,
+    itemClassId: 0x1f3, // a class of objects
+    instanceCount: count,
+    dwgVersion: 27,
+    maintenanceVersion: 1,
     unknown1: 0,
     unknown2: 0,
   };

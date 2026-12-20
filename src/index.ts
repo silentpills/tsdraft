@@ -86,6 +86,9 @@ export {
   type PlotStyles,
   type StyleColor,
   type StyleWeight,
+  type NamedScale,
+  type ModelPageSetup,
+  type ModelLimits,
   type PointFigure,
   type SplineOptions,
   type ControlSpline,
@@ -493,6 +496,8 @@ export {
   type PaperInfo,
   type PlotStyleTable,
 } from "./papers.ts";
+
+export { scaleHandle, scaleListHandle, SCALE_LIST_DICTIONARY } from "./scales.ts";
 
 export type {
   Aci,

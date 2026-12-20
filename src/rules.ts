@@ -4827,6 +4827,176 @@ export function plotStyleUseProblem(
     : `The plot style ${JSON.stringify(name)} is not one of the drawing's plotStyles.named, ${names.join(", ")}`;
 }
 
+/** A drawing's scale list, model page setup and model limits, each of any type, as given. */
+export interface PageSetupFields {
+  readonly scales?: unknown;
+  readonly modelSetup?: unknown;
+  readonly modelLimits?: unknown;
+}
+
+export const R12_PAGE_SETUPS =
+  'tsdraft writes no scale list, model page setup or model limits to R12 drawings. Use DXF version "R2018"';
+
+/** The longest name of a scale or of a page setup. */
+const SETUP_NAME_LONGEST = 255;
+
+export const SCALE_NAME =
+  'A scale is named by 1 to 255 characters, such as "1:1" or "1\\" = 20\'", with no space at either end and no control character';
+
+export const SCALE_LIST =
+  "scales must be a list of at least one scale, each { name, paper, drawing }";
+
+/**
+ * A scale's name as its handle is keyed and as two names are told apart: A to Z in lower case and
+ * nothing else changed. It must never change, since it keys a handle.
+ */
+export function scaleKey(name: string): string {
+  return name.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+}
+
+/**
+ * What is wrong with a drawing's named scales, each with the path of the scale it is about, in
+ * the order of the list. The leading CAD app lists them in `ACAD_SCALELIST` as given: each a name
+ * and how many paper units show how many drawing units. A name is held once, whatever the case of
+ * A to Z in it, since each scale's handle comes from its name.
+ */
+export function scaleListProblems(
+  drawing: PageSetupFields,
+): readonly { readonly message: string; readonly item: string }[] {
+  const scales = drawing.scales;
+
+  if (!Array.isArray(scales) || scales.length === 0)
+    return [{ message: SCALE_LIST, item: "scales" }];
+  const out: { message: string; item: string }[] = [];
+  const keys = new Map<string, string>();
+
+  // `Array.from` reads a hole as undefined, which is refused as a scale of no fields.
+  const given: readonly unknown[] = Array.from(scales);
+
+  for (let i = 0; i < given.length; i++) {
+    const scale = given[i];
+    const item = `scales[${i}]`;
+    const at = (message: string): void => void out.push({ message: `${item}: ${message}`, item });
+
+    if (!isRecord(scale)) {
+      at("a scale is { name, paper, drawing }");
+      continue;
+    }
+
+    const [other] = Object.keys(scale).filter(
+      (key) => key !== "name" && key !== "paper" && key !== "drawing",
+    );
+
+    if (other !== undefined) {
+      at(`a scale has no field ${shown(other)}`);
+      continue;
+    }
+
+    const { name, paper, drawing } = scale;
+
+    if (
+      !isString(name) ||
+      name.length === 0 ||
+      name.length > SETUP_NAME_LONGEST ||
+      name.trim() !== name ||
+      textProblem(name) !== undefined
+    ) {
+      at(SCALE_NAME);
+      continue;
+    }
+
+    for (const [field, value] of [
+      ["paper", paper],
+      ["drawing", drawing],
+    ] as const) {
+      const problem =
+        isNumber(value) && Number.isFinite(value)
+          ? sizeProblem(value)
+          : "This value must be a finite number";
+
+      if (problem) at(`${field}: ${problem}`);
+    }
+
+    const key = scaleKey(name);
+    const first = keys.get(key);
+
+    if (first === undefined) keys.set(key, name);
+    else {
+      const spelled = first === name ? "" : `, as ${shown(first)}`;
+      at(`the list already has a scale named ${shown(name)}${spelled}`);
+    }
+  }
+
+  return out;
+}
+
+export const PAGE_SETUP_NAME =
+  'A page setup is named by 1 to 255 characters with no space at either end, no control character and none of < > / \\ " : ; ? * | , = or `';
+
+export const MODEL_SETUP =
+  "modelSetup must be { name, paper? }: the page setup's name, and one of PAPERS or a custom paper";
+
+/**
+ * What is wrong with the page setup of a drawing's model tab, or undefined: a name, and a paper a
+ * layout may have. The leading CAD app lists the name in its page setup manager.
+ */
+export function modelSetupProblem(drawing: PageSetupFields): string | undefined {
+  const setup = drawing.modelSetup;
+
+  if (!isRecord(setup)) return MODEL_SETUP;
+  const [other] = Object.keys(setup).filter((key) => key !== "name" && key !== "paper");
+
+  if (other !== undefined) return `modelSetup has no field ${shown(other)}`;
+  const { name, paper } = setup;
+
+  if (
+    !isString(name) ||
+    name.length === 0 ||
+    name.length > SETUP_NAME_LONGEST ||
+    name.trim() !== name ||
+    /[<>/\\":;?*|,=`]/.test(name) ||
+    textProblem(name) !== undefined
+  ) {
+    return `modelSetup.name: ${PAGE_SETUP_NAME}`;
+  }
+
+  const problem = paper === undefined ? undefined : paperProblem(paper);
+
+  return problem && `modelSetup.paper: ${problem}`;
+}
+
+export const MODEL_SETUP_SHEET =
+  "modelSetup: the page setup of the model tab is held in its layout, which a drawing has only beside a sheet. Add a layout";
+
+export const MODEL_LIMITS =
+  'modelLimits must be "extents", or a rectangle [minX, minY, maxX, maxY] whose minimum is below its maximum on each axis as written, with 6 decimals';
+
+/**
+ * What is wrong with a drawing's model limits, or undefined: `"extents"`, or a rectangle of four
+ * finite numbers under 1e100 whose lower-left corner is below and left of its upper-right as
+ * written.
+ */
+export function modelLimitsProblem(drawing: PageSetupFields): string | undefined {
+  const limits = drawing.modelLimits;
+
+  if (limits === "extents") return undefined;
+
+  if (!Array.isArray(limits) || limits.length !== 4) return MODEL_LIMITS;
+  const values: number[] = [];
+
+  for (const value of Array.from(limits)) {
+    if (!isNumber(value) || !Number.isFinite(value)) return MODEL_LIMITS;
+    const problem = magnitudeProblem(value);
+
+    if (problem) return `modelLimits: ${problem}`;
+    values.push(written(value));
+  }
+
+  const [minX = 0, minY = 0, maxX = 0, maxY = 0] = values;
+
+  return minX < maxX && minY < maxY ? undefined : MODEL_LIMITS;
+}
+
 /**
  * Returns what is wrong with a layer's description, or undefined: a string of at most 255
  * characters with no control character, which the leading CAD app holds in the layer's extended

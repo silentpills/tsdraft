@@ -1241,6 +1241,20 @@ export const WIPEOUTVARIABLES_FIELDS = object(f("frame", "BS"));
 /** A variable of the dictionary `AcDbVariableDictionary` (spec 20.4.74): its value is a text. */
 export const DICTIONARYVAR_FIELDS = object(f("schema", "RC"), f("value", "TV"));
 
+/**
+ * A scale of the list a drawing offers, a SCALE of `ACAD_SCALELIST`: DXF group 70, its name, the
+ * paper units that show the drawing units, and whether it is the unit scale (290). The ODA
+ * converter's SCALE records of a drawing made for the purpose decode to the values of its DXF with
+ * this layout and encode back to their bytes.
+ */
+export const SCALE_FIELDS = object(
+  f("flags", "BS"),
+  f("name", "TV"),
+  f("paperUnits", "BD"),
+  f("drawingUnits", "BD"),
+  f("unitScale", "B"),
+);
+
 /** One of an edge's kinds: 1 a line, 2 a circular arc, 3 an elliptical arc, 4 a spline. */
 const edgeIs =
   (...types: number[]) =>
@@ -1653,6 +1667,7 @@ export const FIELDS_BY_CLASS: FieldsByClass = {
   PDFUNDERLAY: PDFUNDERLAY_FIELDS,
   PDFDEFINITION: PDFDEFINITION_FIELDS,
   DICTIONARYVAR: DICTIONARYVAR_FIELDS,
+  SCALE: SCALE_FIELDS,
   ARC_DIMENSION: ARC_DIMENSION_FIELDS,
   ACAD_TABLE: ACAD_TABLE_FIELDS,
   TABLESTYLE: TABLESTYLE_FIELDS,

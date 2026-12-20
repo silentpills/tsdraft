@@ -1294,6 +1294,9 @@ function formChecks(all: boolean, typed = all): FormChecks {
       // lint judges them whole, each key and value.
       settings: LEFT,
       continuousDescription: ruled(string),
+      scales: LEFT,
+      modelSetup: LEFT,
+      modelLimits: LEFT,
     },
   );
 
