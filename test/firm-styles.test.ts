@@ -63,7 +63,7 @@ const bold = readFontFace("JetBrainsMono-Bold.ttf", boldBytes);
 const italic = readFontFace("JetBrainsMono-Italic.ttf", italicBytes);
 const fonts = [regular, bold, italic];
 
-const SCREENS = [10, 20, 30, 40, 50, 60, 70, 80, 90].map((n) => `Screened_${n}`);
+const SCREENS = [10, 20, 30, 40, 50, 60, 70, 80, 90].map((n) => `Halftone_${n}`);
 
 /** The groups of the record of this type with this name in group 2. */
 function named(dxf: string, type: string, name: string): [number, string][] {
@@ -98,8 +98,8 @@ test("a text style names a registered face by its file, with its family and a fi
   const d = createDrawing({ units: "ftUS", fonts });
   d.textStyle({ name: "NOTE", font: file, height: 0.0805 });
   d.textStyle({ name: "NOTE-BOLD", font: "JetBrainsMono-Bold.ttf", height: 0.0805 });
-  d.text([0, 0], "HT1863", { style: "NOTE" });
-  d.text([0, 1], "HT1863", { style: "NOTE-BOLD", height: 0.2 });
+  d.text([0, 0], "CP-101", { style: "NOTE" });
+  d.text([0, 1], "CP-101", { style: "NOTE-BOLD", height: 0.2 });
   const drawing = d.build();
 
   assert.deepEqual(lint(drawing), []);
@@ -160,7 +160,7 @@ test("a face's .otf file of TrueType outlines is a face as its .ttf is, in DXF, 
   const d = createDrawing({ units: "ftUS", fonts: [otf] });
   d.textStyle({ name: "NOTE", font: otfFile, height: 0.0805 });
   d.layout("S-1", { paper: "ARCH C" }, () => {
-    d.text([1, 1], "HT1863", { style: "NOTE", align: "center" });
+    d.text([1, 1], "CP-101", { style: "NOTE", align: "center" });
     d.paragraph("\\pxqj;THE STATION IS A DISK.", { at: [1, 10], width: 3, style: "NOTE" });
   });
   const drawing = d.build();
@@ -183,7 +183,7 @@ test("a face's .otf file of TrueType outlines is a face as its .ttf is, in DXF, 
   const ttf = createDrawing({ units: "ftUS", fonts: [regular] });
   ttf.textStyle({ name: "NOTE", font: file, height: 0.0805 });
   ttf.layout("S-1", { paper: "ARCH C" }, () => {
-    ttf.text([1, 1], "HT1863", { style: "NOTE", align: "center" });
+    ttf.text([1, 1], "CP-101", { style: "NOTE", align: "center" });
     ttf.paragraph("\\pxqj;THE STATION IS A DISK.", { at: [1, 10], width: 3, style: "NOTE" });
   });
   const svg = toSVG(drawing, { layout: "S-1" });
@@ -309,7 +309,7 @@ test("a paragraph sets a run in its family's bold face with \\f, and keeps the c
   d.textStyle({ name: "NOTE", font: file, height: 0.1 });
 
   const value: string =
-    "\\pxqj;THE STATION IS A DISK SET IN CONCRETE. {\\fJetBrains Mono|b1|i0|c0|p49;GEOMETRIC DATUMS:} NORTH AMERICAN DATUM OF 1983\\PSECOND PARAGRAPH.";
+    "\\pxqj;THE STATION IS A DISK SET IN CONCRETE. {\\fJetBrains Mono|b1|i0|c0|p49;HORIZONTAL DATUM:} NORTH AMERICAN DATUM OF 1983\\PSECOND PARAGRAPH.";
 
   d.layout("S-1", { paper: "ARCH C" }, () =>
     d.paragraph(value, {
@@ -333,7 +333,7 @@ test("a paragraph sets a run in its family's bold face with \\f, and keeps the c
   assert.deepEqual(valuesOf(mtext, 41), ["3"]);
 
   const svg = toSVG(drawing, { layout: "S-1" });
-  assert.match(svg, /data-font="JetBrains Mono Bold"[^>]*>GEOMETRIC/);
+  assert.match(svg, /data-font="JetBrains Mono Bold"[^>]*>HORIZONTAL/);
 
   // The PDF embeds each face by its key.
   const missing: string[] = [];
@@ -358,11 +358,11 @@ test("a paragraph sets a run in its family's bold face with \\f, and keeps the c
 });
 
 test("a paper of the firm's own size plots full bleed on its own media", async () => {
-  const paper = { name: "APOLLO 18X26", width: 26, height: 18 };
+  const paper = { name: "FIRM 18X26", width: 26, height: 18 };
   const d = createDrawing({ units: "ft" });
   d.layer("V-NPLT", { color: 6, plot: false });
   d.line([-10, 0], [10, 0]);
-  d.layout("ROS-1", { paper }, (sheet) =>
+  d.layout("SHT-1", { paper }, (sheet) =>
     d.layer("V-NPLT", () => sheet.viewport([1, 1], 16, 16, { center: [0, 0], ratio: 240 })),
   );
   const drawing = d.build();
@@ -371,7 +371,7 @@ test("a paper of the firm's own size plots full bleed on its own media", async (
 
   const layout = records(toDXF(drawing)).filter((record) => record[0]?.[1] === "LAYOUT")[1]!;
   assert.deepEqual(valuesOf(layout, 2), ["DWG To PDF.pc3"]);
-  assert.deepEqual(valuesOf(layout, 4), ["APOLLO 18X26_(26.00_x_18.00_Inches)"]);
+  assert.deepEqual(valuesOf(layout, 4), ["FIRM 18X26_(26.00_x_18.00_Inches)"]);
   assert.deepEqual(valuesOf(layout, 44), ["660.400024"]);
   assert.deepEqual(valuesOf(layout, 45), ["457.200012"]);
   // Full bleed: no margin on any side.
@@ -379,10 +379,10 @@ test("a paper of the firm's own size plots full bleed on its own media", async (
     [40, 41, 42, 43].map((code) => valuesOf(layout, code)),
     [["0"], ["0"], ["0"], ["0"]],
   );
-  assert.match(toSVG(drawing, { layout: "ROS-1" }), /data-paper="APOLLO 18X26"/);
+  assert.match(toSVG(drawing, { layout: "SHT-1" }), /data-paper="FIRM 18X26"/);
 
   const read = await readDWG(toDWG(drawing));
-  assert.equal(read.layouts[0]?.media, "APOLLO 18X26_(26.00_x_18.00_Inches)");
+  assert.equal(read.layouts[0]?.media, "FIRM 18X26_(26.00_x_18.00_Inches)");
 
   for (const wrong of [
     { name: "A/B", width: 26, height: 18 },
@@ -396,7 +396,7 @@ test("a paper of the firm's own size plots full bleed on its own media", async (
 /** A drawing in the firm's standard that plots with `plotStyles`. */
 function sheet(plotStyles: Drawing["plotStyles"], named: boolean): Drawing {
   const d = createDrawing({ units: "ftUS", fonts, ...(plotStyles && { plotStyles }) });
-  d.textStyle({ name: "PSR081-001X", font: file, height: 0.0805 });
+  d.textStyle({ name: "SHEET-NOTE", font: file, height: 0.0805 });
   d.layer("V-CTRL-SYMB-S05A", {
     color: 1,
     description: "Control symbols",
@@ -406,10 +406,10 @@ function sheet(plotStyles: Drawing["plotStyles"], named: boolean): Drawing {
   d.layer("V-NPLT", { color: 6, plot: false });
   d.layer("V-CTRL-SYMB-S05A", () => {
     d.circle([100, 100], 5);
-    d.line([0, 0], [200, 200], named ? { id: "tie", plotStyle: "Screened_50" } : { id: "tie" });
+    d.line([0, 0], [200, 200], named ? { id: "tie", plotStyle: "Halftone_50" } : { id: "tie" });
   });
-  d.layer("V-ANNO-TEXT", () => d.text([100, 110], "HT1863", { height: 3 }));
-  d.layout("ROS-1", { paper: { name: "APOLLO 18X26", width: 26, height: 18 } }, (s) => {
+  d.layer("V-ANNO-TEXT", () => d.text([100, 110], "CP-101", { height: 3 }));
+  d.layout("SHT-1", { paper: { name: "FIRM 18X26", width: 26, height: 18 } }, (s) => {
     d.layer("V-NPLT", () =>
       s.viewport([1, 1], 16, 16, {
         center: [100, 100],
@@ -422,7 +422,7 @@ function sheet(plotStyles: Drawing["plotStyles"], named: boolean): Drawing {
       d.paragraph("\\pxqj;THE STATION IS A DISK SET IN CONCRETE.", {
         at: [18, 16],
         width: 6,
-        style: "PSR081-001X",
+        style: "SHEET-NOTE",
         align: "left",
         valign: "top",
         lineSpacing: 1.2,
@@ -435,40 +435,40 @@ function sheet(plotStyles: Drawing["plotStyles"], named: boolean): Drawing {
 }
 
 test("a firm's color-dependent table is the page setup's of model space and each layout", async () => {
-  const drawing = sheet({ table: "Apollo.ctb" }, false);
+  const drawing = sheet({ table: "Firm.ctb" }, false);
   assert.deepEqual(lint(drawing), []);
   const dxf = toDXF(drawing);
   const layouts = records(dxf).filter((record) => record[0]?.[1] === "LAYOUT");
   assert.deepEqual(
     layouts.map((record) => valuesOf(record, 7)),
-    [["Apollo.ctb"], ["Apollo.ctb"]],
+    [["Firm.ctb"], ["Firm.ctb"]],
   );
   assert.ok(!dxf.includes("$PSTYLEMODE"));
 
   for (const read of [await readDXF(dxf), await readDWG(toDWG(drawing))]) {
     assert.equal(read.header.insunits, 21);
-    assert.equal(read.layouts[0]?.plotStyleTable, "Apollo.ctb");
+    assert.equal(read.layouts[0]?.plotStyleTable, "Firm.ctb");
     assert.equal(read.layouts[0]?.plotter, "DWG To PDF.pc3");
     assert.deepEqual(read.layouts[0]?.viewports[0]?.frozenLayers, ["V-ANNO-TEXT"]);
     assert.ok(Math.abs((read.layouts[0]?.viewports[0]?.twist ?? 0) - 15) < 1e-9);
-    const style = read.textStyles.find((s) => s.name === "PSR081-001X");
+    const style = read.textStyles.find((s) => s.name === "SHEET-NOTE");
     assert.equal(style?.font, file);
     assert.equal(style?.height, 0.0805);
   }
 
   // A layout without a table of its own and a drawing without plot styles keep their defaults.
   const plain = createDrawing();
-  plain.layout("A", { paper: "ARCH D", plotStyle: "Apollo.ctb" }, () => {});
+  plain.layout("A", { paper: "ARCH D", plotStyle: "Firm.ctb" }, () => {});
   assert.deepEqual(
     records(toDXF(plain.build()))
       .filter((record) => record[0]?.[1] === "LAYOUT")
       .map((record) => valuesOf(record, 7)),
-    [[""], ["Apollo.ctb"]],
+    [[""], ["Firm.ctb"]],
   );
 });
 
 test("named plot styles: the dictionary holds each style, which layers and entities name", async () => {
-  const drawing = sheet({ table: "Apollo.stb", named: ["Black", "Color", ...SCREENS] }, true);
+  const drawing = sheet({ table: "Firm.stb", named: ["Black", "Color", ...SCREENS] }, true);
   assert.deepEqual(lint(drawing), []);
   const dxf = toDXF(drawing);
   const all = pairs(dxf);
@@ -485,12 +485,12 @@ test("named plot styles: the dictionary holds each style, which layers and entit
   assert.deepEqual(valuesOf(named(dxf, "LAYER", "V-ANNO-TEXT"), 390), [plotStyleHandle("Normal")]);
 
   const line = records(dxf).find((record) => record[0]?.[1] === "LINE")!;
-  assert.deepEqual(valuesOf(line, 390), [plotStyleHandle("Screened_50")]);
+  assert.deepEqual(valuesOf(line, 390), [plotStyleHandle("Halftone_50")]);
   assert.deepEqual(
     records(dxf)
       .filter((record) => record[0]?.[1] === "LAYOUT")
       .map((record) => valuesOf(record, 7)),
-    [["Apollo.stb"], ["Apollo.stb"]],
+    [["Firm.stb"], ["Firm.stb"]],
   );
 
   // The layer's description, in the extended data of the layer standards' application.
@@ -500,15 +500,15 @@ test("named plot styles: the dictionary holds each style, which layers and entit
   assert.ok(named(dxf, "APPID", "AcAecLayerStandard"));
 
   const read = await readDXF(dxf);
-  assert.equal(read.layouts[0]?.plotStyleTable, "Apollo.stb");
+  assert.equal(read.layouts[0]?.plotStyleTable, "Firm.stb");
 });
 
 test("toDWG writes named plot styles and layer descriptions as the DXF has them", async () => {
-  const drawing = sheet({ table: "Apollo.stb", named: ["Black", "Color", ...SCREENS] }, true);
+  const drawing = sheet({ table: "Firm.stb", named: ["Black", "Color", ...SCREENS] }, true);
   assert.deepEqual(lintDWG(drawing), []);
   const bytes = toDWG(drawing);
   const read = await readDWG(bytes);
-  assert.equal(read.layouts[0]?.plotStyleTable, "Apollo.stb");
+  assert.equal(read.layouts[0]?.plotStyleTable, "Firm.stb");
 
   const { document } = readDWGBytes(bytes);
   const r = new Records(document);
@@ -545,17 +545,17 @@ test("toDWG writes named plot styles and layer descriptions as the DXF has them"
 
   const [line] = decoded("LINE");
   assert.equal(line?.rec["plotStyleFlags"], 3);
-  assert.equal(handleOf(line?.rec["plotStyle"]), plotStyleHandle("Screened_50"));
+  assert.equal(handleOf(line?.rec["plotStyle"]), plotStyleHandle("Halftone_50"));
 });
 
 test("plot styles follow the drawing's mode, and lint repeats each rule", () => {
-  const styles = { table: "Apollo.stb", named: ["Black"] };
+  const styles = { table: "Firm.stb", named: ["Black"] };
   assert.throws(() =>
     // @ts-expect-error a page setup names a .ctb or a .stb file
     createDrawing().layout("A", { paper: "ARCH D", plotStyle: "x.pc3" }, () => {}),
   );
   assert.throws(
-    () => createDrawing().layout("A", { paper: "ARCH D", plotStyle: "Apollo.stb" }, () => {}),
+    () => createDrawing().layout("A", { paper: "ARCH D", plotStyle: "Firm.stb" }, () => {}),
     /plots by color/,
   );
   assert.throws(
@@ -567,7 +567,7 @@ test("plot styles follow the drawing's mode, and lint repeats each rule", () => 
       ),
     /named plot styles/,
   );
-  assert.throws(() => createDrawing({ plotStyles: { table: "Apollo.stb" } }), /named styles/);
+  assert.throws(() => createDrawing({ plotStyles: { table: "Firm.stb" } }), /named styles/);
   assert.throws(() => createDrawing({ plotStyles: { named: ["A;B"] } }), /plot style is named/);
   assert.throws(() => createDrawing().layer("A", { plotStyle: "Black" }), /plots by color/);
   assert.throws(
@@ -588,7 +588,7 @@ test("plot styles follow the drawing's mode, and lint repeats each rule", () => 
   const messages = (over: Partial<Drawing>): string[] =>
     lint({ ...drawing, ...over }).map((p) => `${p.rule}: ${p.message}`);
 
-  assert.match(messages({ plotStyles: { table: "Apollo.ctb", named: [] } })[0] ?? "", /plot-style/);
+  assert.match(messages({ plotStyles: { table: "Firm.ctb", named: [] } })[0] ?? "", /plot-style/);
   const { plotStyles: _named, ...byColor } = drawing;
   assert.match(
     lint(byColor).map((p) => `${p.rule}: ${p.message}`)[0] ?? "",

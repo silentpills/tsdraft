@@ -92,15 +92,15 @@ Give `paper` as an object for a size the firm adds to its `DWG To PDF.pc3`. It p
 landscape, at 1:1.
 
 ```ts
-d.layout("ROS-1", { paper: { name: "APOLLO 18X26", width: 26, height: 18 } }, (sheet) => {});
+d.layout("SHT-1", { paper: { name: "FIRM 18X26", width: 26, height: 18 } }, (sheet) => {});
 ```
 
-| Field           | Value                                                                            |
-| --------------- | -------------------------------------------------------------------------------- |
-| `name`          | 1 to 64 characters. `toSVG` writes it as `data-paper`                            |
-| `width, height` | Across and up, above 0 and at most 200 in                                        |
-| `units`         | `"in"`, the default, or `"mm"`                                                   |
-| `media`         | The plotter's media name. Defaults to `APOLLO 18X26_(26.00_x_18.00_Inches)` here |
+| Field           | Value                                                                          |
+| --------------- | ------------------------------------------------------------------------------ |
+| `name`          | 1 to 64 characters. `toSVG` writes it as `data-paper`                          |
+| `width, height` | Across and up, above 0 and at most 200 in                                      |
+| `units`         | `"in"`, the default, or `"mm"`                                                 |
+| `media`         | The plotter's media name. Defaults to `FIRM 18X26_(26.00_x_18.00_Inches)` here |
 
 Add the same media to the firm's plotter configuration. A plotter without it plots at a size of
 the same dimensions, or nothing.
@@ -138,11 +138,11 @@ If the table is missing in the leading CAD app, it plots each pen in its own col
 
 #### A firm's own plot style table
 
-Name a firm's color-dependent table, such as `"Apollo.ctb"`, by its file. `plotStyles.table`
+Name a firm's color-dependent table, such as `"Firm.ctb"`, by its file. `plotStyles.table`
 gives model space and every layout without its own one table.
 
 ```ts
-const d = createDrawing({ units: "ftUS", plotStyles: { table: "Apollo.ctb" } });
+const d = createDrawing({ units: "ftUS", plotStyles: { table: "Firm.ctb" } });
 ```
 
 tsdraft does not read the table. `toSVG` and `toPDF` plot every color in black, as `monochrome.ctb`
@@ -156,10 +156,10 @@ of its own, names its style. `Normal`, the default, is always there.
 ```ts
 const d = createDrawing({
   units: "ftUS",
-  plotStyles: { table: "Apollo.stb", named: ["Black", "Color", "Screened_50"] },
+  plotStyles: { table: "Firm.stb", named: ["Black", "Color", "Halftone_50"] },
 });
 d.layer("V-CTRL-SYMB-S05A", { color: 1, plotStyle: "Black", description: "Control symbols" });
-d.line([0, 0], [10, 0], { plotStyle: "Screened_50" });
+d.line([0, 0], [10, 0], { plotStyle: "Halftone_50" });
 ```
 
 | What the file holds  | Value                                              |
@@ -180,8 +180,8 @@ layout, since the model tab's page setup is held in its layout object.
 ```ts
 const d = createDrawing({
   units: "ftUS",
-  plotStyles: { table: "Apollo.ctb" },
-  modelSetup: { name: "APOLLO MODEL" },
+  plotStyles: { table: "Firm.ctb" },
+  modelSetup: { name: "FIRM MODEL" },
   modelLimits: "extents",
 });
 ```

@@ -37,7 +37,7 @@ const SCALES: readonly NamedScale[] = [
   })),
 ];
 
-const PAPER = { name: "APOLLO 18X26", width: 26, height: 18 } as const;
+const PAPER = { name: "FIRM 18X26", width: 26, height: 18 } as const;
 
 /** A drawing in survey feet with one sheet, and the options given. */
 function survey(options: Omit<DrawingOptions, "units"> = {}, sheet = true): Drawing {
@@ -220,8 +220,8 @@ test("toDWG writes the scale list as the DXF has it, with the class the ODA's co
 
 test("the model tab's page setup plots its extents on DWG To PDF.pc3 at 1:1 with the drawing's table", () => {
   const drawing = survey({
-    plotStyles: { table: "Apollo.ctb" },
-    modelSetup: { name: "APOLLO MODEL" },
+    plotStyles: { table: "Firm.ctb" },
+    modelSetup: { name: "FIRM MODEL" },
   });
 
   assert.deepEqual(lint(drawing), []);
@@ -232,14 +232,14 @@ test("the model tab's page setup plots its extents on DWG To PDF.pc3 at 1:1 with
     fields.indexOf("100=AcDbLayout"),
   );
 
-  assert.deepEqual(settings.slice(0, 4), ["1=APOLLO MODEL", "2=DWG To PDF.pc3", "4=", "6="]);
+  assert.deepEqual(settings.slice(0, 4), ["1=FIRM MODEL", "2=DWG To PDF.pc3", "4=", "6="]);
   assert.deepEqual(
     settings.filter((f) => /^(70|72|73|74|7|75|142|143|147)=/.test(f)),
-    ["142=1", "143=1", "70=1696", "72=0", "73=0", "74=1", "7=Apollo.ctb", "75=16", "147=1"],
+    ["142=1", "143=1", "70=1696", "72=0", "73=0", "74=1", "7=Firm.ctb", "75=16", "147=1"],
   );
 
   // A paper of the drawing's names its media and sizes as a layout's page setup does.
-  const papered = toDXF(survey({ modelSetup: { name: "APOLLO MODEL", paper: PAPER } }));
+  const papered = toDXF(survey({ modelSetup: { name: "FIRM MODEL", paper: PAPER } }));
   const [, sheet = []] = records(papered).filter((r) => r[0]?.[1] === "LAYOUT");
   const model = modelLayout(papered);
 
@@ -251,7 +251,7 @@ test("the model tab's page setup plots its extents on DWG To PDF.pc3 at 1:1 with
 
   // Without one, the model tab is written as it was.
   const { modelSetup: _, ...plain } = drawing;
-  assert.equal(toDXF(plain), toDXF(survey({ plotStyles: { table: "Apollo.ctb" } })));
+  assert.equal(toDXF(plain), toDXF(survey({ plotStyles: { table: "Firm.ctb" } })));
 });
 
 test("the model limits are the extents or a rectangle, in the header and the model tab", () => {
@@ -291,8 +291,8 @@ test("the model limits are the extents or a rectangle, in the header and the mod
 
 test("toDWG writes the model tab's page setup and limits as the DXF has them", async () => {
   const drawing = survey({
-    plotStyles: { table: "Apollo.ctb" },
-    modelSetup: { name: "APOLLO MODEL", paper: PAPER },
+    plotStyles: { table: "Firm.ctb" },
+    modelSetup: { name: "FIRM MODEL", paper: PAPER },
     modelLimits: "extents",
   });
 
@@ -328,16 +328,16 @@ test("toDWG writes the model tab's page setup and limits as the DXF has them", a
       ].map((name) => [name, model[name]]),
     ),
     {
-      pageSetupName: "APOLLO MODEL",
+      pageSetupName: "FIRM MODEL",
       printer: "DWG To PDF.pc3",
       plotFlags: 1696,
-      paperSize: "APOLLO 18X26_(26.00_x_18.00_Inches)",
+      paperSize: "FIRM 18X26_(26.00_x_18.00_Inches)",
       // The sizes in millimetres as the DXF prints them, with 6 decimals.
       paperWidth: 660.400024,
       paperHeight: 457.200012,
       paperUnits: 0,
       plotType: 1,
-      styleSheet: "Apollo.ctb",
+      styleSheet: "Firm.ctb",
       scaleType: 16,
       realWorldUnits: 1,
       drawingUnits: 1,
@@ -429,7 +429,7 @@ test("the builder refuses a scale list, page setup or limits the file could not 
   }
 
   // The model tab's page setup is held in its layout, which a drawing has beside a sheet.
-  const alone = survey({ modelSetup: { name: "APOLLO MODEL" } }, false);
+  const alone = survey({ modelSetup: { name: "FIRM MODEL" } }, false);
   assert.deepEqual(
     lint(alone).map((d) => [d.rule, d.item, d.message]),
     [
@@ -445,7 +445,7 @@ test("the builder refuses a scale list, page setup or limits the file could not 
 test("a drawing's scales, page setup and limits come back from JSON", () => {
   const drawing = survey({
     scales: SCALES,
-    modelSetup: { name: "APOLLO MODEL", paper: "ARCH D" },
+    modelSetup: { name: "FIRM MODEL", paper: "ARCH D" },
     modelLimits: [0, 0, 5000, 4000],
   });
 

@@ -628,7 +628,7 @@ export const full: Required<Drawing> & {
   wipeoutFrame: false,
   date: "2026-12-20",
   fonts: [],
-  plotStyles: { table: "Apollo.stb", named: ["Black"] },
+  plotStyles: { table: "Firm.stb", named: ["Black"] },
   continuousDescription: "",
   settings: {
     lengthUnits: "decimal",
@@ -656,7 +656,7 @@ export const full: Required<Drawing> & {
     { name: "1:1", paper: 1, drawing: 1 },
     { name: `1" = 20'`, paper: 1, drawing: 20 },
   ],
-  modelSetup: { name: "MODEL", paper: { name: "APOLLO 18X26", width: 26, height: 18 } },
+  modelSetup: { name: "MODEL", paper: { name: "FIRM 18X26", width: 26, height: 18 } },
   modelLimits: [0, 0, 100, 80],
   pointStyle: { figure: "cross", circle: true, square: true, size: { percent: 10 } },
   linetypes: [
@@ -916,7 +916,7 @@ export const full: Required<Drawing> & {
     {
       name: "C-101",
       paper: "ARCH D",
-      plotStyle: "Apollo.stb",
+      plotStyle: "Firm.stb",
       viewports: [
         {
           id: "view",

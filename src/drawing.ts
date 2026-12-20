@@ -758,7 +758,7 @@ export interface TextStyle {
   /**
    * One of `FONTS`: an SHX font by its file name, a TrueType font by its typeface; or the file
    * name of a face of the drawing's `fonts`, a `.ttf` or a `.otf` of TrueType outlines, such as
-   * `"IBMPlexSansCondensed-SemiBold.ttf"`.
+   * `"FirmSans-SemiBold.ttf"`.
    */
   readonly font: string;
   /**
@@ -2058,8 +2058,8 @@ export interface Drawing {
  * `.stb`, where each layer, and any entity of its own, names the style it plots with.
  *
  * ```ts
- * { table: "Apollo.ctb" }
- * { table: "Apollo.stb", named: ["Black", "Color", "Screened_50"] }
+ * { table: "Firm.ctb" }
+ * { table: "Firm.stb", named: ["Black", "Color", "Halftone_50"] }
  * ```
  */
 export interface PlotStyles {
@@ -2099,8 +2099,8 @@ export interface NamedScale {
  * the model at 1:1.
  *
  * ```ts
- * { name: "APOLLO MODEL" }
- * { name: "APOLLO MODEL", paper: { name: "APOLLO 18X26", width: 26, height: 18 } }
+ * { name: "FIRM MODEL" }
+ * { name: "FIRM MODEL", paper: { name: "FIRM 18X26", width: 26, height: 18 } }
  * ```
  */
 export interface ModelPageSetup {
@@ -2222,7 +2222,7 @@ export interface DrawingOptions<
   readonly date?: string;
   /**
    * Faces of TrueType outlines from `readFontFace`, which a text style names by its `.ttf` or
-   * `.otf` file as its font, such as `"IBMPlexSansCondensed-Bold.ttf"`, and a paragraph's `\f`
+   * `.otf` file as its font, such as `"FirmSans-Bold.ttf"`, and a paragraph's `\f`
    * code by its family, with `b1` for its bold face and `i1` for its italic. R2018 only.
    */
   readonly fonts?: readonly TextFont[];
@@ -2246,7 +2246,7 @@ export interface DrawingOptions<
    */
   readonly scales?: readonly NamedScale[];
   /**
-   * The page setup of the model tab, such as `{ name: "APOLLO MODEL" }`, in a drawing with a
+   * The page setup of the model tab, such as `{ name: "FIRM MODEL" }`, in a drawing with a
    * layout. R2018 only.
    */
   readonly modelSetup?: ModelPageSetup;
@@ -3817,7 +3817,7 @@ export type TableOptions = Omit<Table, "kind" | "layer" | "at" | "color" | "tran
 export interface LayoutOptions<P extends string = string> {
   /**
    * One of `PAPERS`, such as `"ARCH D"`, or a custom size of `DWG To PDF.pc3`, such as
-   * `{ name: "APOLLO 18X26", width: 26, height: 18 }`.
+   * `{ name: "FIRM 18X26", width: 26, height: 18 }`.
    */
   readonly paper: LayoutPaperOf<P>;
   /**

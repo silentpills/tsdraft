@@ -214,7 +214,7 @@ const faces = new WeakMap<FontStyle, TextFont>();
 
 /**
  * The name a face goes by in a picture's `data-font` and in `toPDF`'s `fonts`: its family, with
- * ` Bold`, ` Italic` or ` Bold Italic` after it for a bold or italic face, such as `IBM Plex Sans
+ * ` Bold`, ` Italic` or ` Bold Italic` after it for a bold or italic face, such as `Firm Sans
  * Condensed Bold`, since such a face shares its family with the regular one.
  */
 export function fontFaceKey(face: TextFont): string {

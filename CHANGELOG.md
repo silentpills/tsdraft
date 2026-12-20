@@ -25,17 +25,17 @@ styles, scales and the model tab's page setup. If you handle every `LintRule`, a
 - Give a text style a fixed height with `textStyle({ height })`. A text or paragraph without a
   height of its own takes it.
 - Set a run of a paragraph in another registered face of its style's family with `\f`, such as
-  `{\fIBM Plex Sans Condensed|b1|i0|c0|p34;GEOMETRIC DATUMS:}`. The MTEXT keeps the codes as
+  `{\fFirm Sans|b1|i0|c0|p34;HORIZONTAL DATUM:}`. The MTEXT keeps the codes as
   given, and the preview and the PDF set the run in the bold face.
 - Draw in US survey feet with `units: "ftUS"`, stored as `$INSUNITS` 21.
 - Give a layout a paper of the firm's own size, such as
-  `paper: { name: "APOLLO 18X26", width: 26, height: 18 }`. It plots full bleed on
-  `DWG To PDF.pc3` with the media `APOLLO 18X26_(26.00_x_18.00_Inches)`, or the `media` given.
+  `paper: { name: "FIRM 18X26", width: 26, height: 18 }`. It plots full bleed on
+  `DWG To PDF.pc3` with the media `FIRM 18X26_(26.00_x_18.00_Inches)`, or the `media` given.
   `paperInfo` and `paperName` read either kind of paper. See
   [A paper of the firm's own](docs/layouts.md#a-paper-of-the-firms-own).
 - Name a firm's own plot style table, `.ctb` or `.stb`, as a layout's `plotStyle`, or for model
   space and every layout with `createDrawing({ plotStyles: { table } })`.
-- Plot with named plot styles: `plotStyles: { table: "Apollo.stb", named: [...] }` sets
+- Plot with named plot styles: `plotStyles: { table: "Firm.stb", named: [...] }` sets
   `$PSTYLEMODE` 0 and writes each style to the `ACAD_PLOTSTYLENAME` dictionary. A layer's and
   an entity's `plotStyle` names its style. See [Named plot styles](docs/layouts.md#named-plot-styles).
 - Give a layer a `description`, which the leading CAD app's layer manager shows.

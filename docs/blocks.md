@@ -142,7 +142,7 @@ layer of the drawing. Give either or both.
 
 ```ts
 d.insert("TITLE-BLOCK", [0, 0], {
-  attributes: { SHEET: "19", NAME: "RECORD OF SURVEY" },
+  attributes: { SHEET: "19", NAME: "SITE PLAN" },
   attributePlacement: {
     SHEET: { at: [33.25, 1.5], layer: "G-ANNO-TTLB" },
     NAME: { layer: "G-ANNO-TTLB" },

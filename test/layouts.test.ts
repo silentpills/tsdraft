@@ -665,7 +665,7 @@ test("lint repeats every layout rule for a drawing built another way", () => {
   assert.match(one([{ ...goodData, paper: "A0" }]), /error layout: .*must be one of PAPERS/);
   assert.match(one([{ ...goodData, paper: null }]), /must be one of PAPERS/);
   assert.match(one([{ ...goodData, plotStyle: "x.pc3" }]), /error layout: .*plot style table/);
-  assert.match(one([{ ...goodData, plotStyle: "Apollo.stb" }]), /error layout: .*plots by color/);
+  assert.match(one([{ ...goodData, plotStyle: "Firm.stb" }]), /error layout: .*plots by color/);
   assert.match(one([{ ...goodData, plotStyle: null }]), /plot style table/);
   assert.match(one([{ ...goodData, viewports: null }]), /layouts\[0\].viewports must be an array/);
   assert.match(one([{ ...goodData, entities: {} }]), /layouts\[0\].entities must be an array/);

@@ -74,11 +74,11 @@ export type Paper = keyof typeof PAPERS;
  * full bleed, `width` across and `height` up, plotted as it is onto a medium of that size.
  *
  * ```ts
- * { name: "APOLLO 18X26", width: 26, height: 18 }
+ * { name: "FIRM 18X26", width: 26, height: 18 }
  * ```
  */
 export interface CustomPaper {
-  /** The size's name in the plotter, such as `"APOLLO 18X26"`. */
+  /** The size's name in the plotter, such as `"FIRM 18X26"`. */
   readonly name: string;
   /** The width of the layout, in `units`. */
   readonly width: number;
@@ -87,7 +87,7 @@ export interface CustomPaper {
   readonly units?: PaperUnit;
   /**
    * The name the page setup stores, which the plotter gives the size. Defaults to the name, then
-   * its size, as `DWG To PDF.pc3` names a custom size: `APOLLO 18X26_(26.00_x_18.00_Inches)`.
+   * its size, as `DWG To PDF.pc3` names a custom size: `FIRM 18X26_(26.00_x_18.00_Inches)`.
    */
   readonly media?: string;
 }

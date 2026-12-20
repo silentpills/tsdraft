@@ -113,12 +113,12 @@ any weight. Measure each face with `readFontFace` and register the list with
 import { readFileSync } from "node:fs";
 import { createDrawing, fontFaceKey, readFontFace, toPDF } from "tsdraft";
 
-const files = ["IBMPlexSansCondensed-Regular.ttf", "IBMPlexSansCondensed-Bold.ttf"];
+const files = ["FirmSans-Regular.ttf", "FirmSans-Bold.ttf"];
 const bytes = files.map((file) => readFileSync(`fonts/${file}`));
 const fonts = files.map((file, i) => readFontFace(file, bytes[i]!));
 const d = createDrawing({ units: "ftUS", fonts });
-d.textStyle({ name: "PSR081-001X", font: "IBMPlexSansCondensed-Regular.ttf", height: 0.0805 });
-d.text([0, 0], "HT1863", { style: "PSR081-001X" });
+d.textStyle({ name: "SHEET-NOTE", font: "FirmSans-Regular.ttf", height: 0.0805 });
+d.text([0, 0], "CP-101", { style: "SHEET-NOTE" });
 const pdf = toPDF(d.build(), {
   fonts: Object.fromEntries(fonts.map((face, i) => [fontFaceKey(face), bytes[i]!])),
 });
@@ -154,8 +154,8 @@ code. `b1` picks the bold face and `i1` the italic. `c` and `p` are kept as writ
 
 ```ts
 const note: string =
-  "\\pxqj;THE STATION IS A DISK. {\\fIBM Plex Sans Condensed|b1|i0|c0|p34;GEOMETRIC DATUMS:} NAD 83";
-d.paragraph(note, { at: [0, 10], width: 6, style: "PSR081-001X", align: "left", valign: "top" });
+  "\\pxqj;THE STATION IS A DISK. {\\fFirm Sans|b1|i0|c0|p34;HORIZONTAL DATUM:} NAD 83";
+d.paragraph(note, { at: [0, 10], width: 6, style: "SHEET-NOTE", align: "left", valign: "top" });
 ```
 
 The written MTEXT carries the codes as given. A family the drawing registers is no type the

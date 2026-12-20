@@ -450,7 +450,7 @@ const PAPER =
   'A paper must be one of PAPERS, the full-bleed sizes of the leading CAD app\'s DWG To PDF.pc3, such as "ARCH D", each laid out landscape; or a custom size the firm adds to that plotter, { name, width, height }, with a name of 1 to 64 characters that a file name may hold and each side above 0 and at most 200 inches. A page setup names its paper as the plotter does, and that app plots nothing for a layout whose paper the plotter knows neither by its name nor by its size';
 
 const PLOT_STYLE =
-  'A plot style table must be named by its file alone: "monochrome.ctb", "acad.ctb", "Grayscale.ctb" or "DWF Virtual Pens.ctb", which the leading CAD app installs, or a firm\'s own, such as "Apollo.ctb" or "Apollo.stb", 1 to 255 characters that end in .ctb or .stb with no folder and none of \\ / : * ? " < > |. That app plots a layout whose plot style table it does not have with no table, each pen in its own color, so install a firm\'s table beside its own';
+  'A plot style table must be named by its file alone: "monochrome.ctb", "acad.ctb", "Grayscale.ctb" or "DWF Virtual Pens.ctb", which the leading CAD app installs, or a firm\'s own, such as "Firm.ctb" or "Firm.stb", 1 to 255 characters that end in .ctb or .stb with no folder and none of \\ / : * ? " < > |. That app plots a layout whose plot style table it does not have with no table, each pen in its own color, so install a firm\'s table beside its own';
 
 const SHEET_NUMBER_LENGTH = "A sheet number has 1 to 64 characters";
 
@@ -500,7 +500,7 @@ const STANDARD_STYLE =
   "The text style Standard is in every drawing, with the font txt.shx, and cannot be defined. The leading CAD app keeps the first style of a name and skips a second";
 
 const FONT =
-  'A font must be one of FONTS, the fonts the 2025 release of the leading CAD app or Windows installs: an SHX font by its file name, such as "txt.shx", or a TrueType font by its typeface, such as "Arial"; or the file of a face the drawing registers in createDrawing({ fonts }), such as "IBMPlexSansCondensed-Bold.ttf" or a .otf of TrueType outlines. That app draws text in a font it does not have in another font, and its AUDIT reports nothing';
+  'A font must be one of FONTS, the fonts the 2025 release of the leading CAD app or Windows installs: an SHX font by its file name, such as "txt.shx", or a TrueType font by its typeface, such as "Arial"; or the file of a face the drawing registers in createDrawing({ fonts }), such as "FirmSans-Bold.ttf" or a .otf of TrueType outlines. That app draws text in a font it does not have in another font, and its AUDIT reports nothing';
 
 const OBLIQUE =
   "An oblique angle must be from -85 to 85 degrees. The leading CAD app's AUDIT reports a text style or a text slanted further";

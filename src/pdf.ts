@@ -43,7 +43,7 @@ export interface PdfOptions {
    * to the letters it uses. A run of a paragraph in bold is set in the file of its font's bold
    * face, by the font's name and ` Bold`, such as `{ "Arial Bold": bytes }`, which `boldFontKey`
    * gives. A registered face of `createDrawing({ fonts })` is keyed by its `fontFaceKey`, such
-   * as `{ "IBM Plex Sans Condensed Bold": bytes }`. A text in a font with no file here, or with a
+   * as `{ "Firm Sans Bold": bytes }`. A text in a font with no file here, or with a
    * file `pdfFace` does not take, and a text in an SHX font, is set in a standard face that is
    * not embedded.
    */
@@ -592,7 +592,7 @@ function embeddable(font: string, file: Uint8Array): TrueType | undefined {
 
 /**
  * Whether a file is the face a picture names: its family for a regular face, as a supplied face
- * is named, or `fontFaceKey` of a bold or italic one, such as `IBM Plex Sans Condensed Bold`.
+ * is named, or `fontFaceKey` of a bold or italic one, such as `Firm Sans Bold`.
  */
 function isFaceNamed(read: TrueType, font: string): boolean {
   if (read.family === undefined || read.variable) return false;

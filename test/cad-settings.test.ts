@@ -21,7 +21,7 @@ import { sectionOf } from "../src/write/dwg/edit-add.ts";
 import { pairs, recordFields, records } from "./dxf-groups.ts";
 import { dataOf, wrong, type Data } from "./values.ts";
 
-/** Every setting, as the Apollo standard gives it. */
+/** Every setting, as a firm's standard gives it. */
 const SURVEY: DrawingSettings = {
   lengthUnits: "decimal",
   lengthPrecision: 4,
@@ -33,9 +33,9 @@ const SURVEY: DrawingSettings = {
   showLineweights: true,
   paperLinetypeScale: true,
   newLinetypeScale: 1,
-  textStyle: "psr086-001x",
+  textStyle: "sheet-note-large",
   textHeight: 0.086,
-  dimensionStyle: "APL-001X",
+  dimensionStyle: "DIM-001X",
   mirrorText: false,
   fill: true,
   attributeDisplay: "normal",
@@ -46,7 +46,7 @@ const SURVEY: DrawingSettings = {
 };
 
 const DIMS = {
-  textStyle: "PSR081-001X",
+  textStyle: "SHEET-NOTE",
   textHeight: 0.0805,
   arrowSize: 0.0625,
   extensionOffset: 0.0625,
@@ -69,7 +69,7 @@ const TEMPLATE = {
 } as const;
 
 const LEADERS = {
-  textStyle: "PSR081-001X",
+  textStyle: "SHEET-NOTE",
   textHeight: 0.0805,
   arrowSize: 0.0625,
   landing: 0.125,
@@ -84,7 +84,7 @@ const LEADER_TEMPLATE = {
   lineweight: "ByLayer",
 } as const;
 
-/** A record of survey's styles, with the template's values or without, and its settings or none. */
+/** A survey sheet's styles, with the template's values or without, and its settings or none. */
 function survey(options: { template?: boolean; settings?: DrawingSettings } = {}): Drawing {
   const template = options.template ?? true;
 
@@ -94,22 +94,22 @@ function survey(options: { template?: boolean; settings?: DrawingSettings } = {}
     ...(template && { continuousDescription: "" }),
   });
 
-  d.textStyle({ name: "PSR081-001X", font: "Arial", height: 0.0805 });
-  d.textStyle({ name: "PSR086-001X", font: "Arial", height: 0.086 });
+  d.textStyle({ name: "SHEET-NOTE", font: "Arial", height: 0.0805 });
+  d.textStyle({ name: "SHEET-NOTE-LARGE", font: "Arial", height: 0.086 });
   d.dimensionStyle({
-    name: "APL-001X",
+    name: "DIM-001X",
     ...DIMS,
     ...(template && { ...TEMPLATE, asStandard: true }),
   });
-  d.dimensionStyle({ name: "APL-100X", ...DIMS, ...(template && TEMPLATE), scale: 100 });
+  d.dimensionStyle({ name: "DIM-100X", ...DIMS, ...(template && TEMPLATE), scale: 100 });
   d.leaderStyle({
-    name: "APL-001X",
+    name: "DIM-001X",
     ...LEADERS,
     ...(template && { ...LEADER_TEMPLATE, asStandard: true }),
   });
   d.layer("V-ANNO", { color: 3, lineweight: 0.25 }, () => {
-    d.linearDimension([0, 0], [100, 0], [0, -20], { style: "APL-100X", color: 1, id: "width" });
-    d.leader("NOTE", { style: "APL-001X", at: [120, 50], to: [100, 0], color: 1 });
+    d.linearDimension([0, 0], [100, 0], [0, -20], { style: "DIM-100X", color: 1, id: "width" });
+    d.leader("NOTE", { style: "DIM-001X", at: [120, 50], to: [100, 0], color: 1 });
   });
 
   return d.build();
@@ -177,7 +177,7 @@ test("toDXF writes each setting in the header, a style by the drawing's own spel
       "$LWDISPLAY=1",
       "$PSLTSCALE=1",
       "$CELTSCALE=1",
-      "$TEXTSTYLE=PSR086-001X",
+      "$TEXTSTYLE=SHEET-NOTE-LARGE",
       "$TEXTSIZE=0.086",
       "$MIRRTEXT=0",
       "$FILLMODE=1",
@@ -186,7 +186,7 @@ test("toDXF writes each setting in the header, a style by the drawing's own spel
       "$PROXYGRAPHICS=1",
       "$CELTYPE=ByLayer",
       "$VISRETAIN=1",
-      "$DIMSTYLE=APL-001X",
+      "$DIMSTYLE=DIM-001X",
     ],
   );
 });
@@ -195,7 +195,7 @@ test("the header's dimension variables are the current style's, group for group"
   const dxf = toDXF(survey({ settings: SURVEY }));
   const header = headerOf(dxf);
   const style = recordFields(dxf, "DIMSTYLE", "AcDbDimStyleTableRecord", 1);
-  assert.equal(style[0], "2=APL-001X");
+  assert.equal(style[0], "2=DIM-001X");
 
   const byCode = new Map<string, string>(
     Object.entries({
@@ -241,7 +241,7 @@ test("the header's dimension variables are the current style's, group for group"
     held,
     held.map((group) => `${group.split("=")[0]}=${header.get(group.split("=")[0]!)}`),
   );
-  assert.equal(header.get("$DIMTXSTY"), "PSR081-001X");
+  assert.equal(header.get("$DIMTXSTY"), "SHEET-NOTE");
   // The template's values, as the Python writer's drawing has them.
   assert.deepEqual(
     ["$DIMCEN", "$DIMDLI", "$DIMFXL", "$DIMCLRD", "$DIMCLRE", "$DIMCLRT", "$DIMLWD", "$DIMLWE"].map(
@@ -498,12 +498,12 @@ test("the builder, lint and the parser refuse settings that are wrong", () => {
 
   const drawing = survey({ settings: SURVEY });
   assert.deepEqual(
-    lint({ ...drawing, settings: { textStyle: "NOTES", dimensionStyle: "APL-002X" } }).map(
+    lint({ ...drawing, settings: { textStyle: "NOTES", dimensionStyle: "DIM-002X" } }).map(
       (p) => `${p.rule}: ${p.message}`,
     ),
     [
       'undefined-text-style: settings.textStyle: Text style "NOTES" is not defined. The header holds the current text style by its name, which would lead to no style',
-      'undefined-dimension-style: settings.dimensionStyle: Dimension style "APL-002X" is not defined. The header holds the current dimension style by its name, which would lead to no style',
+      'undefined-dimension-style: settings.dimensionStyle: Dimension style "DIM-002X" is not defined. The header holds the current dimension style by its name, which would lead to no style',
     ],
   );
   assert.deepEqual(
