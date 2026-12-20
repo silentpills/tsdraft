@@ -2830,11 +2830,11 @@ export const HATCH_LOOP_POINTS =
 /** What is wrong with a loop of edges that has none. */
 export const HATCH_NO_EDGES = "a loop of edges needs at least one edge";
 
-/** The most loops times their sides a hatch of the outer or the ignore style may have. */
+/** The most loops times their sides, an arc side as its chords, a hatch of the outer or the ignore style may have. */
 export const HATCH_STYLE_MOST = 1_000_000;
 
 /** What is wrong with a hatch of the outer or the ignore style whose loops are too many to nest. */
-export const HATCH_STYLE_WORK = `its style tests where each loop lies against every other loop's sides, so its loops times their sides must be at most ${HATCH_STYLE_MOST.toLocaleString("en-US")}: draw it as more hatches, or of the normal style`;
+export const HATCH_STYLE_WORK = `its style tests where each loop lies against every other loop's sides, each arc as chords of at most a 32nd of a turn, so its loops times their sides and chords must be at most ${HATCH_STYLE_MOST.toLocaleString("en-US")}: draw it as more hatches, or of the normal style`;
 
 /** What is wrong with an arc edge's angles. */
 export const HATCH_EDGE_ANGLES = "an arc edge's angles must be from 0 to 360";

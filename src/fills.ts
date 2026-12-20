@@ -101,8 +101,8 @@ const depthsOf = new WeakMap<readonly HatchLoop[], readonly number[]>();
 /**
  * How many of a hatch's other loops each of its loops lies inside: inside one when its first point
  * is, with an arc of either taken as chords of at most a 32nd of a turn. A loop that cannot be
- * drawn is inside none, and is inside no other. It takes the loops times their sides, which `lint`
- * holds to `HATCH_STYLE_MOST` for a hatch whose style needs it.
+ * drawn is inside none, and is inside no other. It takes the loops times their chords,
+ * `hatchStyleWork`, which `lint` holds to `HATCH_STYLE_MOST` for a hatch whose style needs it.
  */
 export function loopDepths(loops: readonly HatchLoop[]): readonly number[] {
   const known = depthsOf.get(loops);
@@ -149,7 +149,8 @@ export function hatchLoopFlags(hatch: Pick<Hatch, "loops" | "style">, k: number)
  * The loops a hatch's island style fills by their parity: each for `normal`; for `outer` those
  * inside one other loop at most, so the outermost area alone is filled; for `ignore` those inside
  * none, so all inside them is, as `hatchLoopFlags` marks them. `step` pays for the test of each
- * loop against the sides of all the others; when it says no, the loops are all filled.
+ * loop against the chords of all the others, `hatchStyleWork`, before it is made; when it says no,
+ * the loops are all filled.
  */
 export function styledLoops(
   hatch: { readonly loops: readonly HatchLoop[]; readonly style?: HatchStyle },
@@ -159,14 +160,47 @@ export function styledLoops(
   const loops = filled(hatch.loops);
 
   if (deepest === Infinity || loops.length < 2) return drawnLoops(loops);
-  let sides = 0;
 
-  for (const loop of drawnLoops(loops)) sides += loop.points.length;
-
-  if (!step(loops.length * (1 + Math.floor(sides / 32)))) return drawnLoops(loops);
+  if (!step(hatchStyleWork(loops))) return drawnLoops(loops);
   const depths = loopDepths(hatch.loops);
 
   return drawnLoops(loops.filter((_, k) => (depths[k] ?? 0) <= deepest));
+}
+
+/** The turn of the chords an arc side is taken as: at most a 32nd of a turn each. */
+const CHORD_TURN = Math.PI / 16;
+
+/** How many chords an arc of this sweep is taken as, at least one. */
+const chordsOf = (sweep: number): number => Math.max(1, Math.ceil(Math.abs(sweep) / CHORD_TURN));
+
+/**
+ * The points `loopChords` makes of a loop, without making them: one for each straight side, and one
+ * for each chord of an arc side. It reads each side once.
+ */
+export function loopChordCount(loop: HatchPolylineLoop): number {
+  let count = 0;
+
+  for (const side of loopSides(loop)) {
+    const arc = sideArc(side.from, side.to, side.bulge);
+
+    count += arc ? chordsOf(arc.sweep) : 1;
+  }
+
+  return count;
+}
+
+/**
+ * What `loopDepths` does for a hatch's loops: it makes each loop's chords and tests the first point
+ * of each loop against the chords of every loop, so the loops times all their chords. `lint` holds it
+ * to `HATCH_STYLE_MOST`, and `styledLoops` pays for it before it starts.
+ */
+export function hatchStyleWork(loops: readonly HatchLoop[] | undefined): number {
+  const drawn = drawnLoops(loops);
+  let chords = 0;
+
+  for (const loop of drawn) chords += loopChordCount(loop);
+
+  return Math.max(filled(loops).length, drawn.length) * Math.max(1, chords);
 }
 
 /** A loop's sides as points, each arc as chords of at most a 32nd of a turn. */
@@ -178,7 +212,7 @@ function loopChords(loop: HatchPolylineLoop): Point[] {
     const arc = sideArc(side.from, side.to, side.bulge);
 
     if (!arc) continue;
-    const pieces = Math.ceil(Math.abs(arc.sweep) / (Math.PI / 16));
+    const pieces = chordsOf(arc.sweep);
 
     for (let k = 1; k < pieces; k++) out.push(arcPoint(arc, k / pieces));
   }

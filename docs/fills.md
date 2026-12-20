@@ -122,7 +122,8 @@ With `outer` or `ignore`, each loop is marked as the leading CAD app counts it. 
 other is external, flag 1, and one inside one other is outermost, flag 16. A loop is inside
 another when its first point is.
 
-`lint` refuses such a hatch whose loops times their sides pass 1,000,000.
+`lint` refuses such a hatch whose loops times their sides pass 1,000,000. An arc side counts as
+its chords, each at most a 32nd of a turn. Past their limit, the pictures fill every loop.
 
 ## Patterns
 

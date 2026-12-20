@@ -269,9 +269,9 @@ import {
 import { pointStyleProblems } from "./points.ts";
 import { DATE_FORM, dateProblem } from "./dates.ts";
 import {
-  drawnLoops,
   edgeLoopProblems,
   hatchSpread,
+  hatchStyleWork,
   isEdgeLoop,
   lineSizes,
   loopBulged,
@@ -4490,13 +4490,9 @@ function geometryProblems(e: Entity): string[] {
         if (n < 2 || (n === 2 && !loopBulged(loop))) say(HATCH_LOOP_POINTS);
       });
 
-      // A style that leaves islands out tests where each loop lies against the others' sides.
+      // A style that leaves islands out tests where each loop lies against the others' chords.
       if ((e.style === "outer" || e.style === "ignore") && found.size === 0) {
-        let sides = 0;
-
-        for (const loop of drawnLoops(e.loops)) sides += loop.points.length;
-
-        if (e.loops.length * sides > HATCH_STYLE_MOST) out.push(HATCH_STYLE_WORK);
+        if (hatchStyleWork(e.loops) > HATCH_STYLE_MOST) out.push(HATCH_STYLE_WORK);
       }
 
       break;

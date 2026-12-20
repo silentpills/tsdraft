@@ -17,7 +17,7 @@ import {
   type HatchLoop,
   type HatchStyle,
 } from "../src/index.ts";
-import { loopDepths, styledLoops } from "../src/fills.ts";
+import { hatchStyleWork, loopChordCount, loopDepths, styledLoops } from "../src/fills.ts";
 import { records } from "./dxf-groups.ts";
 import { wrong } from "./values.ts";
 
@@ -168,6 +168,79 @@ test("the builder, lint and the parser refuse a style tsdraft does not know, and
   };
 
   const [problem] = lint(costly);
-  assert.match(problem?.message ?? "", /its loops times their sides must be at most 1,000,000/);
+  assert.match(
+    problem?.message ?? "",
+    /its loops times their sides and chords must be at most 1,000,000/,
+  );
   assert.deepEqual(lint({ ...costly, entities: [{ kind: "hatch", layer: "0", loops: many }] }), []);
+});
+
+test("a styled hatch pays for its arcs' chords before it nests its loops, and fills all past its limit", () => {
+  // A square is four sides; a circle of two half turns is 16 chords each.
+  assert.equal(
+    loopChordCount({
+      points: [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+        [0, 1],
+      ],
+    }),
+    4,
+  );
+  assert.equal(
+    loopChordCount({
+      points: [
+        [1, 0],
+        [-1, 0],
+      ],
+      bulges: [1, 1],
+    }),
+    32,
+  );
+
+  // 100 loops of 50 sides are 500,000 loops times sides, within the most. But each side bulges
+  // through nearly a whole turn, 32 chords, so the loops are tested against 160,000 chords each.
+  const arcs = Array.from({ length: 100 }, (_, k): HatchLoop => ({
+    points: Array.from({ length: 50 }, (_, i): [number, number] => [
+      k * 100 + 10 * Math.cos((i / 50) * 2 * Math.PI),
+      10 * Math.sin((i / 50) * 2 * Math.PI),
+    ]),
+    bulges: Array.from({ length: 50 }, () => 1000),
+  }));
+
+  assert.equal(hatchStyleWork(arcs), 100 * 50 * 32 * 100);
+
+  const hatch = { kind: "hatch", layer: "0", loops: arcs, style: "outer" } as const;
+  const drawing: Drawing = { ...styled("outer"), entities: [hatch] };
+
+  assert.ok(
+    lint(drawing).some((p) =>
+      /its loops times their sides and chords must be at most 1,000,000/.test(p.message),
+    ),
+  );
+  assert.ok(
+    !lint({ ...drawing, entities: [{ ...hatch, style: "normal" }] }).some((p) =>
+      /must be at most 1,000,000/.test(p.message),
+    ),
+  );
+
+  // The picture is charged all of it before any loop is nested, and fills every loop when its
+  // limit says no.
+  const charged: number[] = [];
+
+  const loops = styledLoops(hatch, (cost) => {
+    charged.push(cost);
+
+    return false;
+  });
+
+  assert.deepEqual(charged, [16_000_000]);
+  assert.equal(loops.length, 100);
+
+  // Within a limit of what it was charged, the work is done once and the outermost loops kept.
+  let left = 16_000_000;
+  const kept = styledLoops(hatch, (cost) => (left -= cost) >= 0);
+  assert.equal(left, 0);
+  assert.equal(kept.length, loopDepths(arcs).filter((d) => d <= 1).length);
 });

@@ -47,7 +47,9 @@ styles. If you handle every `LintRule`, add `"plot-style"`.
   [Loops of edges](docs/fills.md#loops-of-edges).
 - Set a hatch's island style with `d.hatch(loops, { style: "outer" })` or `"ignore"`, group 75.
   Such a hatch marks each loop external or outermost by where it lies, and the pictures fill
-  what the leading CAD app does. See [Islands](docs/fills.md#islands).
+  what the leading CAD app does. `lint` holds its loops times their sides to 1,000,000, an arc
+  side counting as its chords, and the pictures pay for that work before they nest the loops.
+  See [Islands](docs/fills.md#islands).
 - Give a point an elevation with `d.point(at, { elevation })`, its Z in DXF and DWG.
 - Move an attribute of an insert to its own point and layer with
   `attributePlacement: { TAG: { at, layer } }`. See
