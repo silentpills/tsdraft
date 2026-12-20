@@ -46,7 +46,7 @@ import { validViewportView, viewReaches } from "../layouts.ts";
 import { aboutWith, type Diagnostic, type LintRule } from "../lint.ts";
 import { inStyle, measureText, type TextToMeasure } from "../measure.ts";
 import { measureParagraph, paragraphInStyle } from "../paragraphs.ts";
-import { DEFAULT_PLOT_STYLE_TABLE, paperInfo } from "../papers.ts";
+import { DEFAULT_PLOT_STYLE_TABLE, paperInfo, paperName } from "../papers.ts";
 import {
   idKey,
   isStandardDimensionStyle,
@@ -975,12 +975,12 @@ export function lintStandard(
     const insertsOf = (name: string | undefined) =>
       name === undefined ? [] : inserts.filter(([, e]) => layerKey(e.block) === layerKey(name));
 
-    const onPaper = index.formatsByPaper.get(layout.paper);
+    const onPaper = index.formatsByPaper.get(paperName(layout.paper));
 
     if (!onPaper) {
       error(
         "sheet-format-outside-standard",
-        `${label}: the standard ${shown(standard.id)} version ${standard.version} has no sheet format on the paper ${shown(layout.paper)}. Put the layout on one of its sheet formats, as layout(name, { sheetFormat }, draw)`,
+        `${label}: the standard ${shown(standard.id)} version ${standard.version} has no sheet format on the paper ${shown(paperName(layout.paper))}. Put the layout on one of its sheet formats, as layout(name, { sheetFormat }, draw)`,
         about,
       );
       continue;

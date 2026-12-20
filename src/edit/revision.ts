@@ -614,6 +614,7 @@ const UNIT_INCHES = new Map<number, number>([
   [4, 1 / 25.4],
   [5, 1 / 2.54],
   [6, 1 / 0.0254],
+  [21, 12],
 ]);
 
 /** Units of model space for each plotted unit, and the unit plotted. */

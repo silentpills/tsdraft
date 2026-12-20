@@ -6,7 +6,12 @@ Rules for agents who change layouts, viewports, papers, dimensions or leaders.
 - A layout is a sheet: `Drawing.layouts` holds each with its paper, its viewports and the
   entities drawn on it in paper units. `src/papers.ts` is the one list of papers and of plot
   style tables, with the name the leading CAD app stores for each paper. Add a paper only when
-  `DWG To PDF.pc3` has it, and with the name the plotter gives it. `src/layouts.ts` holds the
+  `DWG To PDF.pc3` has it, and with the name the plotter gives it. A firm's own size is a
+  `CustomPaper`, whose media name `paperInfo` makes up as the plotter names a custom size;
+  never add one to the list. A firm's own plot style table, or a `.stb` table of named plot
+  styles, is named by its file and read by nothing: `src/plot-styles.ts` holds what the
+  writers need of `Drawing.plotStyles`, and the handles of named styles, from `plot-style:KEY`,
+  and of the application of layer descriptions. `src/layouts.ts` holds the
   keys of a layout's handles, `layout:KEY` and the four beside it, from its name with A to Z
   in lower case: never change one. That app compares layout names by a table of its own,
   `layoutNameKey` in `src/layers.ts`, which is not `layerKey`. The DXF holds the first layout

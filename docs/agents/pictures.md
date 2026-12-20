@@ -96,7 +96,9 @@ fonts or dashes. [AGENTS.md](../../AGENTS.md) has the rules that hold for every 
   which `toSVG` and the command read: the top of the font's capital `A` over its units per em, since
   that app makes that `A` as tall as the text's height. It is not the cap height the font
   states. Add a font only when the 2025 release of that app
-  or Windows installs it.
+  or Windows installs it. A firm's own face is no font of the list: `readFontFace` measures it,
+  `createDrawing({ fonts })` registers it, and a style names it by its file. `faceOfFile` in
+  `src/text-font.ts` finds it for the writers, and `textFontOf` for the measures.
 - A read file's picture is `src/read/picture.ts`: `pictureDrawing` turns a `DrawingRead` into the
   `Drawing` `toSVG` draws, and what a `Drawing` cannot hold, a paper tsdraft does not list, an
   entity's own linetype scale and a layer's true color, rides on the symbols of

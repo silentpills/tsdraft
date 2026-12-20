@@ -86,6 +86,25 @@ Page setups need exact plotter names such as `ARCH_full_bleed_D_(36.00_x_24.00_I
 why the list is fixed. For an unknown name the leading CAD app uses matching dimensions if
 available. Otherwise it plots nothing.
 
+#### A paper of the firm's own
+
+Give `paper` as an object for a size the firm adds to its `DWG To PDF.pc3`. It plots full bleed,
+landscape, at 1:1.
+
+```ts
+d.layout("ROS-1", { paper: { name: "APOLLO 18X26", width: 26, height: 18 } }, (sheet) => {});
+```
+
+| Field           | Value                                                                            |
+| --------------- | -------------------------------------------------------------------------------- |
+| `name`          | 1 to 64 characters. `toSVG` writes it as `data-paper`                            |
+| `width, height` | Across and up, above 0 and at most 200 in                                        |
+| `units`         | `"in"`, the default, or `"mm"`                                                   |
+| `media`         | The plotter's media name. Defaults to `APOLLO 18X26_(26.00_x_18.00_Inches)` here |
+
+Add the same media to the firm's plotter configuration. A plotter without it plots at a size of
+the same dimensions, or nothing.
+
 ### The page setup
 
 Only the paper and plot style table vary between layouts.
@@ -95,7 +114,7 @@ Only the paper and plot style table vary between layouts.
 | Plotter          | `DWG To PDF.pc3`                             |
 | What to plot     | The layout                                   |
 | Scale            | 1:1                                          |
-| Plot style table | One of `PLOT_STYLE_TABLES`                   |
+| Plot style table | One of `PLOT_STYLE_TABLES`, or a firm's own  |
 | Lineweights      | Plotted, each line as wide as its lineweight |
 | Orientation      | Landscape                                    |
 
@@ -116,6 +135,42 @@ Pen colors in that table can differ from the index. For example, 9 plots as `#c0
 `#a50000`.
 
 If the table is missing in the leading CAD app, it plots each pen in its own color.
+
+#### A firm's own plot style table
+
+Name a firm's color-dependent table, such as `"Apollo.ctb"`, by its file. `plotStyles.table`
+gives model space and every layout without its own one table.
+
+```ts
+const d = createDrawing({ units: "ftUS", plotStyles: { table: "Apollo.ctb" } });
+```
+
+tsdraft does not read the table. `toSVG` and `toPDF` plot every color in black, as `monochrome.ctb`
+does. Install the table beside the leading CAD app's own.
+
+#### Named plot styles
+
+Give `plotStyles.named` to plot with named styles of a `.stb` table. Each layer, and any entity
+of its own, names its style. `Normal`, the default, is always there.
+
+```ts
+const d = createDrawing({
+  units: "ftUS",
+  plotStyles: { table: "Apollo.stb", named: ["Black", "Color", "Screened_50"] },
+});
+d.layer("V-CTRL-SYMB-S05A", { color: 1, plotStyle: "Black", description: "Control symbols" });
+d.line([0, 0], [10, 0], { plotStyle: "Screened_50" });
+```
+
+| What the file holds  | Value                                              |
+| -------------------- | -------------------------------------------------- |
+| `$PSTYLEMODE`        | 0, named plot styles                               |
+| `ACAD_PLOTSTYLENAME` | A placeholder for each style, `Normal` its default |
+| A layer's 390        | Its style. An entity's 390 is its own              |
+| Page setups          | The `.stb` table, for model space and each layout  |
+
+A drawing that plots by color names a `.ctb` table, and one with named styles a `.stb`. `lint`
+reports the other, and a style the drawing does not list, under the rule `plot-style`.
 
 ### Names
 

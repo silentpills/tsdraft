@@ -6,14 +6,26 @@ import { isString } from "./guards.ts";
 import type { DrawingRead } from "./read/model.ts";
 import { readTrueType } from "./truetype.ts";
 
-/** A regular TrueType face for text in an existing drawing. */
+/**
+ * A TrueType face, measured from its file: a regular face for text in an existing drawing, by
+ * `readTextFont`, or any static face for a new drawing's text styles, by `readFontFace`.
+ */
 export interface TextFont {
   /** The basename of the file that supplied the measurements. */
   readonly file: string;
-  /** The family in the font's name table. */
+  /** The family in the font's name table, which the leading CAD app names the typeface by. */
   readonly family: string;
   /** The top of a capital A, as a fraction of the em. */
   readonly capHeight: number;
+  /** True for a bold face, which a text style holds as a flag beside the family. */
+  readonly bold: boolean;
+  /** True for an italic face, which a text style holds as a flag beside the family. */
+  readonly italic: boolean;
+  /**
+   * The pitch and family the leading CAD app stores beside the typeface: 0x22 for a sans serif
+   * face of varying pitch, 0x12 for a serif one, 0x31 for a face of fixed pitch.
+   */
+  readonly pitchAndFamily: number;
 }
 
 /** The widths that place a single line, for a capital height of one. */
@@ -43,6 +55,28 @@ export function textInk(font: TextFont): TextInk | undefined {
  * the face cannot be measured or its licence bits do not allow a PDF subset.
  */
 export function readTextFont(file: string, bytes: Uint8Array): TextFont {
+  return measured(file, bytes, false);
+}
+
+/**
+ * Measure any static TrueType face, regular, bold, italic or of another weight, for a text style
+ * of a new drawing that `createDrawing({ fonts })` registers. Pass the file name alone, which the
+ * style names as its font and the file stores. The result keeps no font bytes. Throws a
+ * RangeError if the face cannot be measured, varies, or its licence bits do not allow a PDF
+ * subset.
+ */
+export function readFontFace(file: string, bytes: Uint8Array): TextFont {
+  return measured(file, bytes, true);
+}
+
+/** The pitch and family of a face the leading CAD app stores: fixed, serif or sans serif. */
+function pitchAndFamilyOf(font: { fixedPitch: boolean; serifStyle: number }): number {
+  if (font.fixedPitch) return 0x31;
+
+  return font.serifStyle >= 2 && font.serifStyle <= 10 ? 0x12 : 0x22;
+}
+
+function measured(file: string, bytes: Uint8Array, anyFace: boolean): TextFont {
   if (
     !isString(file) ||
     file.length > 255 ||
@@ -58,7 +92,8 @@ export function readTextFont(file: string, bytes: Uint8Array): TextFont {
   if (!family || family.length > 127 || !/^[\p{L}\p{N}][\p{L}\p{N} ._-]*$/u.test(family))
     throw new RangeError(`The font in ${file} needs a readable family name`);
 
-  if (!font.regular) throw new RangeError(`Use the regular, static face of ${family}`);
+  if (anyFace ? font.variable : !font.regular)
+    throw new RangeError(`Use ${anyFace ? "a" : "the regular,"} static face of ${family}`);
   const height = font.ink(font.glyph(65))?.[3];
 
   if (!height || height < 1 || winDescent === undefined)
@@ -110,7 +145,15 @@ export function readTextFont(file: string, bytes: Uint8Array): TextFont {
       if (c === 48) afterStack = (advance - right) / height;
     }
 
-  const face = Object.freeze({ file, family, capHeight: height / font.unitsPerEm });
+  const face = Object.freeze({
+    file,
+    family,
+    capHeight: height / font.unitsPerEm,
+    bold: anyFace && font.bold,
+    italic: anyFace && font.italic,
+    pitchAndFamily: pitchAndFamilyOf(font),
+  });
+
   measurements.set(face, {
     id: ++lastId,
     unit: 1 / height,
@@ -136,6 +179,88 @@ type FontStyle = { readonly font?: string };
 
 // Keep the read a plain data object, with no symbol keys or hidden fields.
 const faces = new WeakMap<FontStyle, TextFont>();
+
+/**
+ * The name a face goes by in a picture's `data-font` and in `toPDF`'s `fonts`: its family, with
+ * ` Bold`, ` Italic` or ` Bold Italic` after it for a bold or italic face, such as `IBM Plex Sans
+ * Condensed Bold`, since such a face shares its family with the regular one.
+ */
+export function fontFaceKey(face: TextFont): string {
+  const suffix = [face.bold ? "Bold" : "", face.italic ? "Italic" : ""].filter(Boolean).join(" ");
+
+  return suffix ? `${face.family} ${suffix}` : face.family;
+}
+
+/**
+ * The value of the `1071` the leading CAD app stores beside a TrueType style's typeface: its pitch
+ * and family, with 0x02000000 for bold and 0x01000000 for italic.
+ */
+export function storedPitchAndFamily(face: TextFont): number {
+  return (face.pitchAndFamily | (face.bold ? 0x2000000 : 0) | (face.italic ? 0x1000000 : 0)) >>> 0;
+}
+
+/** The faces a drawing registered beside each face, which a paragraph's `\f` code may name. */
+const together = new WeakMap<TextFont, readonly TextFont[]>();
+
+/** Records the faces a drawing registers together, so a paragraph in one may name another. */
+export function registerFaces(fonts: readonly TextFont[]): void {
+  for (const face of fonts) {
+    const known = together.get(face) ?? [];
+    together.set(face, [...known, ...fonts.filter((f) => !known.includes(f))]);
+  }
+}
+
+/**
+ * Whether a face is one `readTextFont` or `readFontFace` measured. Anything else a caller of plain
+ * JavaScript passes is not.
+ */
+export function isMeasured(face: TextFont): boolean {
+  return measurements.has(face);
+}
+
+/**
+ * The face of the family a `\f` code names, bold and italic as its options say, among the faces
+ * in `list`, or undefined. The family is compared without regard to case.
+ */
+export function faceNamed(
+  list: readonly TextFont[],
+  family: string,
+  bold: boolean,
+  italic: boolean,
+): TextFont | undefined {
+  const key = family.toLowerCase();
+
+  return list.find(
+    (f) =>
+      isString(f?.family) &&
+      f.family.toLowerCase() === key &&
+      (f.bold === true) === bold &&
+      (f.italic === true) === italic,
+  );
+}
+
+/** The faces registered with a face, itself among them, for a paragraph's `\f` codes. */
+export function facesWith(face: TextFont | undefined): readonly TextFont[] {
+  return face === undefined ? [] : (together.get(face) ?? [face]);
+}
+
+/** A drawing's registered face that a style's font names, by its file without regard to case. */
+export function faceOfFile(
+  fonts: readonly TextFont[] | undefined,
+  file: string,
+): TextFont | undefined {
+  if (!Array.isArray(fonts) || !isString(file) || file.length > 255) return undefined;
+  const key = file.toLowerCase();
+
+  return fonts.find((f) => isString(f?.file) && f.file.toLowerCase() === key);
+}
+
+/** Gives a drawing's text style the measurements of the face it names. */
+export function bindFace<T extends FontStyle>(style: T, face: TextFont): T {
+  faces.set(style, face);
+
+  return style;
+}
 
 /** The measured face of a file style, if supplied. */
 export function textFontOf(style: FontStyle | undefined): TextFont | undefined {
@@ -164,6 +289,9 @@ export function withTextFonts(read: DrawingRead, fonts: readonly TextFont[]): Dr
 
   for (const f of fonts) {
     if (!measurements.has(f)) throw new TypeError("Supply a face made by readTextFont");
+
+    // A bold or italic face shares its family with the regular one, which a read's style means.
+    if (f.bold || f.italic) continue;
     const key = f.family.toLowerCase();
 
     if (families.has(key)) continue;

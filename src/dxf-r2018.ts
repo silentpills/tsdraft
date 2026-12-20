@@ -152,15 +152,25 @@ import {
   type LayoutHandles,
 } from "./layouts.ts";
 import {
-  DEFAULT_PLOT_STYLE_TABLE,
   fromMillimetres,
   mediumMargins,
   paperInfo,
+  paperName,
   paperMillimetres,
   PLOTTER,
   type PaperInfo,
 } from "./papers.ts";
 import { fontInfo, STANDARD_TEXT_STYLE } from "./fonts.ts";
+import { faceOfFile, storedPitchAndFamily } from "./text-font.ts";
+import {
+  LAYER_DESCRIPTION_APPLICATION,
+  LAYER_DESCRIPTION_APPLICATION_HANDLE,
+  layoutPlotStyleTable,
+  namedPlotting,
+  NORMAL_PLOT_STYLE,
+  plotStyleHandle,
+  plotStyleNames,
+} from "./plot-styles.ts";
 import { ID_HANDLE_SEED, validIdHandle } from "./handles.ts";
 import {
   dxfOnce,
@@ -207,7 +217,7 @@ import { shxFileKey } from "./shapes.ts";
 import { isNumber } from "./guards.ts";
 
 /** `$INSUNITS` codes from the DXF Reference. */
-const INSUNITS: Record<Units, number> = { in: 1, ft: 2, mm: 4, cm: 5, m: 6 };
+const INSUNITS: Record<Units, number> = { in: 1, ft: 2, ftUS: 21, mm: 4, cm: 5, m: 6 };
 
 type Group = (code: number, value: string | number) => void;
 
@@ -248,7 +258,9 @@ export function toDXFR2018(
   const rootDictionary = handle();
   const groupDictionary = handle();
   const plotStyleDictionary = handle();
+  // With named plot styles, "Normal" takes the handle of its name, as every other style does.
   const normalPlotStyle = handle();
+  const namedStyles = namedPlotting(drawing);
   const modelSpace = handle();
   const paperSpace = handle();
   // A drawing with a layout holds the dictionary of its layouts and a layout for the model
@@ -524,7 +536,19 @@ export function toDXFR2018(
 
         if (layer.plot === false) g(290, 0);
         g(370, lineweightCode(layer.lineweight ?? "Default"));
-        g(390, normalPlotStyle); // the leading CAD app rejects a layer without a plot style
+        // The leading CAD app rejects a layer without a plot style.
+        g(
+          390,
+          namedStyles ? plotStyleHandle(layer.plotStyle ?? NORMAL_PLOT_STYLE) : normalPlotStyle,
+        );
+
+        // The leading CAD app keeps a layer's description in the extended data of its layer
+        // standards' application: a name, left empty, then the description.
+        if (layer.description !== undefined) {
+          g(1001, LAYER_DESCRIPTION_APPLICATION);
+          g(1000, "");
+          g(1000, layer.description);
+        }
       },
     })),
   );
@@ -562,20 +586,26 @@ export function toDXFR2018(
       handle: textStyleHandleList[i]!,
       fields: (g: Group) => {
         const font = fontInfo(style.font);
-        g(40, 0); // fixed height: none, so each text keeps its own
+        const face = font ? undefined : faceOfFile(drawing.fonts, style.font);
+        // A fixed height, or none, so each text keeps its own.
+        g(40, style.height ?? 0);
         g(41, style.widthFactor ?? 1);
         g(50, style.obliqueAngle ?? 0);
         g(71, 0); // generation flags
-        g(42, 0.2); // last height used
-        g(3, font?.file ?? style.font);
+        g(42, style.height ?? 0.2); // last height used
+        g(3, font?.file ?? face?.file ?? style.font);
         g(4, "");
 
         // A TrueType font is named by its typeface in the record's extended data, with its
-        // pitch and family.
+        // pitch and family, and a registered face with its bold and italic flags.
         if (font?.pitchAndFamily !== undefined) {
           g(1001, "ACAD");
           g(1000, style.font);
           g(1071, font.pitchAndFamily);
+        } else if (face) {
+          g(1001, "ACAD");
+          g(1000, face.family);
+          g(1071, storedPitchAndFamily(face));
         }
       },
     })),
@@ -609,6 +639,18 @@ export function toDXFR2018(
   writeTable(g, handle, "UCS", []);
   writeTable(g, handle, "APPID", [
     { type: "APPID", subclass: "AcDbRegAppTableRecord", name: "ACAD", handle: handle() },
+    // The application of layer descriptions takes the handle of its name, so a drawing's other
+    // handles are the same with descriptions or without.
+    ...(layers.some((layer) => layer.description !== undefined)
+      ? [
+          {
+            type: "APPID",
+            subclass: "AcDbRegAppTableRecord",
+            name: LAYER_DESCRIPTION_APPLICATION,
+            handle: LAYER_DESCRIPTION_APPLICATION_HANDLE,
+          },
+        ]
+      : []),
   ]);
   const dimensionStyles = drawing.dimensionStyles ?? [];
 
@@ -1117,17 +1159,30 @@ export function toDXFR2018(
   ownedBy(g, groupDictionary, rootDictionary);
   g(100, "AcDbDictionary");
   g(281, 1);
-  // Plot style names: a dictionary with a default, holding the "Normal" placeholder.
+  // Plot style names: a dictionary with a default, holding a placeholder for "Normal", and with
+  // named plot styles, one for each of the drawing's, which take the handles of their names.
+  const styleNames = namedStyles ? plotStyleNames(drawing) : [NORMAL_PLOT_STYLE];
+
+  const styleHandle = (name: string): string =>
+    namedStyles ? plotStyleHandle(name) : normalPlotStyle;
+
   g(0, "ACDBDICTIONARYWDFLT");
   ownedBy(g, plotStyleDictionary, rootDictionary);
   g(100, "AcDbDictionary");
   g(281, 1);
-  g(3, "Normal");
-  g(350, normalPlotStyle);
+
+  for (const name of styleNames) {
+    g(3, name);
+    g(350, styleHandle(name));
+  }
+
   g(100, "AcDbDictionaryWithDefault");
-  g(340, normalPlotStyle);
-  g(0, "ACDBPLACEHOLDER");
-  ownedBy(g, normalPlotStyle, plotStyleDictionary);
+  g(340, styleHandle(NORMAL_PLOT_STYLE));
+
+  for (const name of styleNames) {
+    g(0, "ACDBPLACEHOLDER");
+    ownedBy(g, styleHandle(name), plotStyleDictionary);
+  }
 
   if (leaderStyles.length > 0) {
     // The leading CAD app's own style, then the drawing's, which the dictionary lists by name.
@@ -1221,9 +1276,15 @@ export function toDXFR2018(
       g(350, sheet.handles.layout);
     }
 
-    writeModelLayout(g, modelLayout, layoutDictionary, modelSpace, [minX, minY, maxX, maxY]);
+    // A drawing without plot styles of its own leaves model space's table out, as it always has.
+    const modelTable = drawing.plotStyles ? layoutPlotStyleTable(drawing, {}) : "";
+    writeModelLayout(g, modelLayout, layoutDictionary, modelSpace, [minX, minY, maxX, maxY], {
+      table: modelTable,
+    });
     sheets.forEach((sheet, index) => {
-      writeLayout(g, sheet, layoutDictionary, index + 1, sheetBoxes[index]!);
+      writeLayout(g, sheet, layoutDictionary, index + 1, sheetBoxes[index]!, {
+        table: layoutPlotStyleTable(drawing, sheet.layout),
+      });
     });
   }
 
@@ -1248,7 +1309,13 @@ export function toDXFR2018(
   h(9, "$INSUNITS");
   h(70, INSUNITS[drawing.units]);
   h(9, "$MEASUREMENT");
-  h(70, drawing.units === "in" || drawing.units === "ft" ? 0 : 1);
+  h(70, drawing.units === "in" || drawing.units === "ft" || drawing.units === "ftUS" ? 0 : 1);
+
+  if (namedStyles) {
+    // 0 plots with named plot styles, where 1, the default, plots by color.
+    h(9, "$PSTYLEMODE");
+    h(290, 0);
+  }
 
   if (drawing.linetypeScale !== undefined && drawing.linetypeScale !== 1) {
     h(9, "$LTSCALE");
@@ -1298,7 +1365,9 @@ export function toDXFR2018(
   h(9, "$HANDSEED");
 
   // The leading CAD app numbers the objects it adds from the seed up, so it is above every handle here.
-  const named =
+  const seeded =
+    namedStyles ||
+    layers.some((layer) => layer.description !== undefined) ||
     blocks.length > 0 ||
     xrefs.length > 0 ||
     sheets.length > 0 ||
@@ -1310,7 +1379,7 @@ export function toDXFR2018(
     wipeoutCount(drawing) > 0 ||
     drawing.entities.some((entity) => entity.id !== undefined);
 
-  h(5, named ? ID_HANDLE_SEED : handle());
+  h(5, seeded ? ID_HANDLE_SEED : handle());
   h(0, "ENDSEC");
 
   return [...header, ...body].join("\r\n") + "\r\n";
@@ -1487,6 +1556,7 @@ function writeInsert(
   if (paper) g(67, 1);
   g(8, e.layer);
   writeColor(g, e.color, e.transparency);
+  writePlotStyle(g, e);
   g(100, "AcDbBlockReference");
 
   if (hasAttributes) g(66, 1); // attributes follow
@@ -1753,6 +1823,14 @@ function writeColor(
 }
 
 /**
+ * An entity's own named plot style, group 390, the placeholder its name keys in the dictionary of
+ * plot style names, last of the groups every entity has.
+ */
+function writePlotStyle(g: Group, e: { readonly plotStyle?: string }): void {
+  if (e.plotStyle !== undefined) g(390, plotStyleHandle(e.plotStyle));
+}
+
+/**
  * Writes an entity. `style` is the text style of a text that is not in `Standard`, and `paper`
  * is true for an entity of a layout.
  */
@@ -1785,6 +1863,7 @@ function writeEntity(
     const scale = "linetypeScale" in e && isNumber(e.linetypeScale) ? e.linetypeScale : 1;
 
     if (scale !== 1) g(48, scale);
+    writePlotStyle(g, e);
     g(100, subclass);
   };
 
@@ -2528,7 +2607,9 @@ interface Sheet {
 function sheetOf(layout: Layout, index: number): Sheet {
   const paper = paperInfo(layout.paper);
 
-  if (paper === undefined) throw new RangeError(`paper ${layout.paper} is not one of PAPERS`);
+  if (paper === undefined) {
+    throw new RangeError(`paper ${paperName(layout.paper)} is not one of PAPERS`);
+  }
 
   return { layout, handles: validLayoutHandles(layout.name), block: layoutBlockName(index), paper };
 }
@@ -2750,6 +2831,7 @@ function writeModelLayout(
   dictionary: string,
   modelSpace: string,
   box: readonly [number, number, number, number],
+  { table }: { readonly table: string },
 ): void {
   g(0, "LAYOUT");
   ownedBy(g, handle, dictionary);
@@ -2774,7 +2856,7 @@ function writeModelLayout(
   g(72, 0); // paper units: inches
   g(73, 0); // rotation
   g(74, 0); // plot area: the display
-  g(7, ""); // plot style table
+  g(7, table); // plot style table
   g(75, 0); // standard scale: fit
   g(147, 1); // scale factor
   g(76, 0); // shade plot: as displayed
@@ -2812,6 +2894,7 @@ function writeLayout(
   dictionary: string,
   tab: number,
   box: readonly [number, number, number, number],
+  { table }: { readonly table: string },
 ): void {
   const { layout, paper, handles } = sheet;
   const mm = (length: number): number => paperMillimetres(length, paper.units);
@@ -2842,7 +2925,7 @@ function writeLayout(
   g(72, paper.units === "in" ? 0 : 1);
   g(73, paper.medium.rotation); // the plot's rotation onto the medium
   g(74, 5); // plot area: the layout
-  g(7, layout.plotStyle ?? DEFAULT_PLOT_STYLE_TABLE);
+  g(7, table);
   g(75, 16); // standard scale: 1:1
   g(147, 1); // scale factor
   g(76, 0); // shade plot: as displayed
@@ -2921,6 +3004,7 @@ function writeImage(g: Group, e: Image, place: ImagePlace): void {
     g(370, lineweightCode(e.lineweight));
   }
 
+  writePlotStyle(g, e);
   g(100, "AcDbRasterImage");
   g(90, 0); // the class's version
   point(g, 10, ...e.at);
@@ -3109,6 +3193,7 @@ function writeUnderlay(g: Group, e: Underlay, place: UnderlayPlace): void {
     g(370, lineweightCode(e.lineweight));
   }
 
+  writePlotStyle(g, e);
   g(100, "AcDbUnderlayReference");
   g(340, place.definition);
   point(g, 10, ...e.at);

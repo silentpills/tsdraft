@@ -27,7 +27,7 @@ import type {
 import type { Font } from "../fonts.ts";
 import type { Json } from "../guards.ts";
 import type { PaperUnit } from "../paper.ts";
-import type { Paper, PlotStyleTable } from "../papers.ts";
+import type { Paper } from "../papers.ts";
 
 /** A rectangle on the paper, `[left, bottom, right, top]`, as `PaperInfo.printable` is. */
 export type Box = readonly [left: number, bottom: number, right: number, top: number];
@@ -502,7 +502,7 @@ export interface StandardTitleBlock {
 export interface StandardSheetFormat {
   readonly paper: Paper;
   readonly titleBlock: string;
-  readonly plotStyle?: PlotStyleTable;
+  readonly plotStyle?: string;
   readonly zones: { readonly [zone: string]: Box };
   readonly discipline?: string;
 }
@@ -529,7 +529,7 @@ export type Standard<
   readonly issueSize?: "full" | "half";
   readonly fontFiles?: readonly string[];
   readonly linetypeScale: number;
-  readonly plotStyle: PlotStyleTable;
+  readonly plotStyle: string;
   readonly sheetFiles: SheetFiles;
   readonly defaultSheetFormat?: N["sheetFormats"];
   readonly defaultDimensionStyle?: N["dimensionStyles"];

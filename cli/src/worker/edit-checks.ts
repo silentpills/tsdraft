@@ -268,6 +268,7 @@ const FILE_UNITS = new Map<number, Units>([
   [4, "mm"],
   [5, "cm"],
   [6, "m"],
+  [21, "ftUS"],
 ]);
 
 /**

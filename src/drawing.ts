@@ -39,8 +39,16 @@ import {
   type Dimension,
   type DimensionPlace,
 } from "./dimensions.ts";
-import { STANDARD_FONT, STANDARD_TEXT_STYLE } from "./fonts.ts";
-import { paragraphUnknownCode, parseParagraph } from "./paragraph-codes.ts";
+import { fontInfo, STANDARD_FONT, STANDARD_TEXT_STYLE } from "./fonts.ts";
+import {
+  bindFace,
+  faceOfFile,
+  isMeasured,
+  registerFaces,
+  textFontOf,
+  type TextFont,
+} from "./text-font.ts";
+import { PARAGRAPH_FACE_OUTSIDE, paragraphUnknownCode, parseParagraph } from "./paragraph-codes.ts";
 import {
   leaderArrowheadHandles,
   leaderDrawnProblem,
@@ -62,7 +70,8 @@ import { fromPaper, type PaperUnit } from "./paper.ts";
 import {
   DEFAULT_PLOT_STYLE_TABLE,
   paperInfo,
-  type Paper,
+  paperName,
+  type LayoutPaper,
   type PaperInfo,
   type PlotStyleTable,
 } from "./papers.ts";
@@ -153,6 +162,9 @@ import {
   type PaperRect,
   paperProblem,
   plotStyleProblem,
+  layerDescriptionProblem,
+  plotStylesProblem,
+  plotStyleUseProblem,
   polylineSidesProblems,
   R12_ONLY,
   scaleProblem,
@@ -259,7 +271,7 @@ import {
   type LayerName,
   type LayoutName,
   type PaperLength,
-  type PaperOf,
+  type LayoutPaperOf,
   type Positive,
   type R12Layouts,
   type Ratio,
@@ -306,6 +318,13 @@ import {
   ORDINATE_AXIS,
 } from "./rules.ts";
 import { pointStyleProblems } from "./points.ts";
+import {
+  LAYER_DESCRIPTION_APPLICATION_HANDLE,
+  NORMAL_PLOT_STYLE,
+  plotStyleHandle,
+  plotStyleNames,
+  plotStyleTableModeProblem,
+} from "./plot-styles.ts";
 import type {
   Standard,
   StandardDimensionStyle,
@@ -392,9 +411,14 @@ type PointInput = Point | readonly number[];
  * The unit one drawing unit stands for. It is kept on the drawing for callers;
  * the DXF R12 writer has no field for it, so set units in CAD after opening.
  */
-export type Units = "in" | "ft" | "mm" | "cm" | "m";
+/**
+ * A drawing's units: inches, international feet, US survey feet (`"ftUS"`, 1200/3937 m, the
+ * unit of many state plane coordinate systems, `$INSUNITS` 21), millimeters, centimeters or
+ * meters.
+ */
+export type Units = "in" | "ft" | "ftUS" | "mm" | "cm" | "m";
 
-const UNITS: readonly string[] = ["in", "ft", "mm", "cm", "m"] satisfies readonly Units[];
+const UNITS: readonly string[] = ["in", "ft", "ftUS", "mm", "cm", "m"] satisfies readonly Units[];
 
 /**
  * DXF versions tsdraft writes.
@@ -498,6 +522,15 @@ export interface Layer {
   readonly locked?: boolean;
   /** Whether the layer plots. Defaults to `true`. */
   readonly plot?: boolean;
+  /**
+   * The layer's description, which the leading CAD app's layer manager shows. R2018 only.
+   */
+  readonly description?: string;
+  /**
+   * The named plot style its entities plot with, one of the drawing's `plotStyles.named`, in a
+   * drawing that plots with named plot styles. Defaults to `"Normal"`.
+   */
+  readonly plotStyle?: string;
 }
 
 /** A true color: its red, green and blue, each a whole number from 0 to 255. */
@@ -554,6 +587,11 @@ interface EntityBase extends Placed, Viewed {
    * `linetypeScale`. Defaults to 1. R2018 only.
    */
   readonly linetypeScale?: number;
+  /**
+   * Its own named plot style, one of the drawing's `plotStyles.named`, in a drawing that plots
+   * with named plot styles. Defaults to its layer's.
+   */
+  readonly plotStyle?: string;
 }
 
 export interface Line extends EntityBase {
@@ -686,12 +724,20 @@ export function isFitSpline(spline: Spline): spline is FitSpline {
 
 /**
  * A text style: the font of the texts that name it, and how wide and how slanted its characters
- * are drawn. It has no height, so each text keeps its own.
+ * are drawn. Each text keeps its own height, which a style of fixed height holds too.
  */
 export interface TextStyle {
   readonly name: string;
-  /** One of `FONTS`: an SHX font by its file name, a TrueType font by its typeface. */
+  /**
+   * One of `FONTS`: an SHX font by its file name, a TrueType font by its typeface; or the file
+   * name of a face of the drawing's `fonts`, such as `"IBMPlexSansCondensed-SemiBold.ttf"`.
+   */
   readonly font: string;
+  /**
+   * A fixed height, which the leading CAD app gives every text it makes in the style without
+   * asking: STYLE group 40. Missing, the style has none, and asks.
+   */
+  readonly height?: number;
   /** How wide each character is drawn, as a share of the font's own width. Defaults to 1. */
   readonly widthFactor?: number;
   /** The slant of each character, in degrees to the right, from -85 to 85. Defaults to 0. */
@@ -792,6 +838,11 @@ export interface Insert extends Placed, Viewed {
    * its definition's default value.
    */
   readonly attributes?: Readonly<Record<string, string>>;
+  /**
+   * Its own named plot style, one of the drawing's `plotStyles.named`, in a drawing that plots
+   * with named plot styles. Defaults to its layer's.
+   */
+  readonly plotStyle?: string;
 }
 
 interface DimensionTextPlacement {
@@ -1716,9 +1767,16 @@ export interface Viewport {
 export interface Layout {
   /** The name on the layout's tab. */
   readonly name: string;
-  /** One of `PAPERS`. Its units are the layout's paper units. */
-  readonly paper: string;
-  /** One of `PLOT_STYLE_TABLES`. Defaults to `"monochrome.ctb"`, which plots in black. */
+  /**
+   * One of `PAPERS` by its name, or a custom size of `DWG To PDF.pc3`. Its units are the layout's
+   * paper units.
+   */
+  readonly paper: LayoutPaper;
+  /**
+   * One of `PLOT_STYLE_TABLES`, or a firm's own table by its file, `.ctb`, or `.stb` in a drawing
+   * with named plot styles. Defaults to the drawing's `plotStyles.table`, or `"monochrome.ctb"`,
+   * which plots in black.
+   */
   readonly plotStyle?: string;
   readonly viewports: readonly Viewport[];
   /** What is drawn on the paper, in paper units from its lower-left corner. */
@@ -1765,6 +1823,11 @@ export interface Drawing {
   readonly linetypeScale?: number;
   /** Text styles beyond `Standard`, which every drawing has. */
   readonly textStyles?: readonly TextStyle[];
+  /**
+   * The TrueType faces the drawing's text styles may name by their files, which `readFontFace`
+   * measures. The writers name each by its file and family; `toPDF` embeds the files given it.
+   */
+  readonly fonts?: readonly TextFont[];
   /** The blocks that inserts place. */
   readonly blocks?: readonly Block[];
   /** The DWG files the drawing references, which inserts place as they place blocks. */
@@ -1798,6 +1861,36 @@ export interface Drawing {
   readonly patterns?: readonly HatchPattern[];
   /** What figure every point plots as, and how big. Defaults to a dot. */
   readonly pointStyle?: PointStyle;
+  /**
+   * The plot style table model space and each layout without one of its own plot with, and for a
+   * drawing that plots with named plot styles, its styles. Missing, the drawing plots by color,
+   * and each layout with `"monochrome.ctb"`.
+   */
+  readonly plotStyles?: PlotStyles;
+}
+
+/**
+ * How a drawing plots: by color, with a color-dependent table, `.ctb`, which plots each color
+ * index as it says; or with named plot styles, `$PSTYLEMODE` 0, with a table of named styles,
+ * `.stb`, where each layer, and any entity of its own, names the style it plots with.
+ *
+ * ```ts
+ * { table: "Apollo.ctb" }
+ * { table: "Apollo.stb", named: ["Black", "Color", "Screened_50"] }
+ * ```
+ */
+export interface PlotStyles {
+  /**
+   * The table model space's page setup names, and each layout's that names none: a `.ctb` file,
+   * or a `.stb` file for named plot styles. The firm installs it beside the leading CAD app's own.
+   * Missing, `"monochrome.ctb"`, or `"monochrome.stb"` for named plot styles.
+   */
+  readonly table?: string;
+  /**
+   * The named plot styles, which the table defines: given, the drawing plots with named plot
+   * styles. `Normal`, which every such drawing has, comes first whether listed or not.
+   */
+  readonly named?: readonly string[];
 }
 
 /** The figure a point plots as: a dot, nothing, a +, a ×, or a tick up from the point. */
@@ -1895,6 +1988,17 @@ export interface DrawingOptions<
   readonly recordCalls?: boolean;
   /** What figure every point plots as, and how big. Defaults to a dot. R2018 only. */
   readonly pointStyle?: PointStyle;
+  /**
+   * TrueType faces from `readFontFace`, which a text style names by its file as its font, such
+   * as `"IBMPlexSansCondensed-Bold.ttf"`, and a paragraph's `\f` code by its family, with `b1`
+   * for its bold face and `i1` for its italic. R2018 only.
+   */
+  readonly fonts?: readonly TextFont[];
+  /**
+   * The plot style table model space and each layout without one of its own plot with, and the
+   * named plot styles of a drawing that plots with them. R2018 only.
+   */
+  readonly plotStyles?: PlotStyles;
 }
 
 /**
@@ -2161,6 +2265,13 @@ export interface LayerOptions<
   readonly locked?: V extends "R12" ? false | R12LayerStates : boolean;
   /** Whether the layer plots. Defaults to `true`. R2018 only. */
   readonly plot?: V extends "R12" ? true | R12LayerStates : boolean;
+  /** The description the layer manager shows. R2018 only. */
+  readonly description?: V extends "R12" ? never : string;
+  /**
+   * One of the drawing's `plotStyles.named`, in a drawing that plots with named plot styles.
+   * Defaults to `"Normal"`.
+   */
+  readonly plotStyle?: V extends "R12" ? never : string;
 }
 
 /**
@@ -2221,6 +2332,11 @@ export interface EntityOptions<
   readonly view?: Z extends Standard ? View : ViewWithoutStandard;
   /** Its own linetype scale, a positive number. Defaults to 1. R2018 only. */
   readonly linetypeScale?: V extends "R12" ? 1 : number;
+  /**
+   * Its own named plot style, one of the drawing's `plotStyles.named`, in a drawing that plots
+   * with named plot styles. Defaults to its layer's. R2018 only.
+   */
+  readonly plotStyle?: V extends "R12" ? never : string;
 }
 
 /** Checks a hatch's gradient as `lint` does, and returns the copy it checked. */
@@ -2597,6 +2713,11 @@ export interface TextStyleDefinition<
   readonly widthFactor?: WidthFactor<W>;
   /** The slant of each character, in degrees to the right, from -85 to 85. Defaults to 0. */
   readonly obliqueAngle?: ObliqueAngle<O>;
+  /**
+   * A fixed height, STYLE group 40, which a text in the style takes when it gives none. Missing,
+   * the style has none.
+   */
+  readonly height?: number;
 }
 
 /** What a text may be given as its style: a name, or a definition. */
@@ -2868,6 +2989,11 @@ interface InsertFields<I extends string, C extends EntityColorGiven = EntityColo
   readonly transparency?: EntityTransparency;
   /** Degrees counterclockwise, about the insert's point. Defaults to 0. */
   readonly rotation?: number;
+  /**
+   * Its own named plot style, one of the drawing's `plotStyles.named`, in a drawing that plots
+   * with named plot styles. Defaults to its layer's.
+   */
+  readonly plotStyle?: string;
   /** A value for each attribute to set, by its tag. The others have their default values. */
   readonly attributes?: Readonly<Record<string, string>>;
 }
@@ -3384,10 +3510,17 @@ export type TableOptions = Omit<Table, "kind" | "layer" | "at" | "color" | "tran
 };
 
 export interface LayoutOptions<P extends string = string> {
-  /** One of `PAPERS`, such as `"ARCH D"`. */
-  readonly paper: PaperOf<P>;
-  /** Defaults to `"monochrome.ctb"`, which plots every color in black. */
-  readonly plotStyle?: PlotStyleTable;
+  /**
+   * One of `PAPERS`, such as `"ARCH D"`, or a custom size of `DWG To PDF.pc3`, such as
+   * `{ name: "APOLLO 18X26", width: 26, height: 18 }`.
+   */
+  readonly paper: LayoutPaperOf<P>;
+  /**
+   * The plot style table: one of `PLOT_STYLE_TABLES`, or a firm's own `.ctb`, or `.stb` in a
+   * drawing with named plot styles. Defaults to the drawing's `plotStyles.table`, or
+   * `"monochrome.ctb"`, which plots every color in black.
+   */
+  readonly plotStyle?: PlotStyleTable | `${string}.${"ctb" | "stb" | "CTB" | "STB"}`;
   readonly sheetFormat?: SheetFormatWithoutStandard;
 }
 
@@ -3457,7 +3590,7 @@ export interface View<I extends string = string, C extends string = string> {
 export interface Sheet<Z extends Standard | undefined = undefined> {
   /** The layout's name. */
   readonly name: string;
-  readonly paper: Paper;
+  readonly paper: LayoutPaper;
   /** The units of the paper, which are the units of everything drawn on the sheet. */
   readonly units: PaperUnit;
   /** The paper's size, in its units. The sheet's lower-left corner is `[0, 0]`. */
@@ -3567,6 +3700,7 @@ interface EntityGiven {
   readonly pen?: unknown;
   readonly role?: unknown;
   readonly view?: unknown;
+  readonly plotStyle?: unknown;
 }
 
 /** True for a hatch's boundary given as one outline's points, which an empty list is too. */
@@ -3639,6 +3773,7 @@ interface TextStyleGiven {
   readonly font?: unknown;
   readonly widthFactor?: unknown;
   readonly obliqueAngle?: unknown;
+  readonly height?: unknown;
 }
 
 /** What a table takes, each as given. */
@@ -3666,6 +3801,8 @@ interface LayerGiven {
   readonly frozen?: unknown;
   readonly locked?: unknown;
   readonly plot?: unknown;
+  readonly description?: unknown;
+  readonly plotStyle?: unknown;
 }
 
 /** What an underlay takes, each as given. */
@@ -3732,9 +3869,9 @@ interface OpenBlock {
 /** A layout while its `draw` runs. */
 interface OpenLayout {
   readonly name: string;
-  readonly paper: Paper;
+  readonly paper: LayoutPaper;
   readonly info: PaperInfo;
-  readonly plotStyle: PlotStyleTable | undefined;
+  readonly plotStyle: string | undefined;
   readonly viewports: Viewport[];
   readonly links: SheetLink[];
   /** Keys added to the layer name check by this layout's viewports. */
@@ -3894,6 +4031,10 @@ export class DrawingBuilder<
   readonly dxf: V;
   readonly linetypeScale: number;
   readonly #pointStyle: PointStyle | undefined;
+  /** The faces `createDrawing({ fonts })` registers, which a text style names by its file. */
+  readonly #fonts: readonly TextFont[] = [];
+  /** The plot style table and named styles `createDrawing({ plotStyles })` gives. */
+  readonly #plotStyles: PlotStyles | undefined;
   /** The standard the drawing is drawn to, with its entries by name as the leading CAD app compares them. */
   readonly #standard: Drawn | undefined;
   /** Keyed by `layerKey`, because the leading CAD app ignores case in layer names. */
@@ -4015,6 +4156,49 @@ export class DrawingBuilder<
       }
 
       this.#pointStyle = style;
+    }
+
+    const fonts = options.fonts;
+
+    if (fonts !== undefined) {
+      if (dxf === "R12") throw new Error(`fonts: ${R12_ONLY.text}`);
+
+      if (!Array.isArray(fonts))
+        throw new Error("fonts must be an array of faces from readFontFace");
+      const files = new Set<string>();
+
+      for (const face of fonts) {
+        if (!isMeasured(face))
+          throw new Error("fonts: each face must be one readFontFace or readTextFont measured");
+        const file = face.file.toLowerCase();
+
+        if (files.has(file)) throw new Error(`fonts: ${face.file} is given twice`);
+        files.add(file);
+      }
+
+      // SAFETY: each item was found above to be a face the reader measured.
+      this.#fonts = [...(fonts as TextFont[])];
+      registerFaces(this.#fonts);
+    }
+
+    const plotStyles = options.plotStyles;
+
+    if (plotStyles !== undefined) {
+      if (dxf === "R12") throw new Error(`plotStyles: ${R12_ONLY.layerStates}`);
+      const problem = plotStylesProblem(plotStyles);
+
+      if (problem) throw new Error(problem);
+      const { table, named } = plotStyles;
+      // A copy that holds the fields given.
+      this.#plotStyles = {
+        ...(table !== undefined && { table }),
+        ...(named !== undefined && { named: [...named] }),
+      };
+
+      // Each named style takes the handle of its name, which no id may take.
+      for (const name of plotStyleNames({ plotStyles: this.#plotStyles })) {
+        this.#claim(plotStyleHandle(name), `the plot style ${JSON.stringify(name)}`, undefined, []);
+      }
     }
 
     this.units = units;
@@ -4397,6 +4581,41 @@ export class DrawingBuilder<
       // SAFETY: `layerFlagProblem` has found it to be true, false or left out.
       set(state, value as boolean | undefined, state === "plot");
     }
+
+    const description: unknown = o.description;
+
+    if (description !== undefined) {
+      if (r12) fail("layer-state", R12_ONLY.layerStates);
+
+      // An edit's additions bring no application of their own into the file.
+      if (this.#file) fail("layer-state", "An edit gives a layer no description");
+      const problem = layerDescriptionProblem(description);
+
+      if (problem) fail("layer-state", problem);
+    }
+
+    // The application of descriptions takes the handle of its name, which no id may take.
+    if (description !== undefined && !this.#handles.has(LAYER_DESCRIPTION_APPLICATION_HANDLE)) {
+      this.#claim(
+        LAYER_DESCRIPTION_APPLICATION_HANDLE,
+        "the application of layer descriptions",
+        undefined,
+        [],
+      );
+    }
+
+    // SAFETY: `layerDescriptionProblem` has found it to be a string.
+    set("description", description as string | undefined, "");
+    const plotStyle: unknown = o.plotStyle;
+
+    if (plotStyle !== undefined) {
+      const problem = plotStyleUseProblem(plotStyle, { plotStyles: this.#plotStyles });
+
+      if (problem) fail("plot-style", problem);
+    }
+
+    // SAFETY: `plotStyleUseProblem` has found it to be one of the drawing's styles.
+    set("plotStyle", plotStyle as string | undefined, NORMAL_PLOT_STYLE);
 
     // SAFETY: it has its name and its color, set above.
     const layer = fields as Layer;
@@ -5594,7 +5813,7 @@ export class DrawingBuilder<
     }
 
     const value = given.replaceAll("\n", "\\P");
-    const parsed = parseParagraph(value);
+    const parsed = parseParagraph(value, this.#fonts);
 
     if (parsed.problem) refuse("paragraph", parsed.problem);
     const at = o?.at;
@@ -5613,7 +5832,10 @@ export class DrawingBuilder<
       layer: this.#current,
       at: pt(at),
       value,
-      height: positive(role ? role.height : (o.height ?? 0.125), "height"),
+      height: positive(
+        role ? role.height : (o.height ?? this.#fixedHeight(o.style) ?? 0.125),
+        "height",
+      ),
       rotation: kept(o.rotation ?? 0, "rotation"),
     };
 
@@ -5632,7 +5854,8 @@ export class DrawingBuilder<
         ? STANDARD_FONT
         : (this.#textStyles.get(layerKey(paragraph.style))?.font ?? STANDARD_FONT);
 
-    const problem = paragraphProblemIn(parsed, font);
+    const problem =
+      paragraphProblemIn(parsed, font) ?? this.#facesProblem(parsed.faces, paragraph.style);
 
     if (problem) refuse("paragraph", problem);
 
@@ -7865,22 +8088,36 @@ export class DrawingBuilder<
       const problem = paperProblem(paper);
 
       if (problem) fail("layout", problem);
-      // SAFETY: `paperProblem` has found the paper to be one of PAPERS.
-      const sheetPaper = paper as Paper;
-      const info = paperInfo(sheetPaper)!;
+      // SAFETY: `paperProblem` has found the paper to be one of PAPERS, or a custom size.
+      const chosen = paper as LayoutPaper;
+      const info = paperInfo(chosen)!;
+
+      // A custom size is kept as plain data, with the fields it has.
+      const sheetPaper: LayoutPaper = isString(chosen)
+        ? chosen
+        : {
+            name: chosen.name,
+            width: chosen.width,
+            height: chosen.height,
+            ...(chosen.units !== undefined && { units: chosen.units }),
+            ...(chosen.media !== undefined && { media: chosen.media }),
+          };
 
       if (drawn && info.units !== drawn.standard.paperUnits) {
-        fail("layout", layoutPaperUnitsProblem(sheetPaper, info.units, drawn.standard));
+        fail("layout", layoutPaperUnitsProblem(paperName(sheetPaper), info.units, drawn.standard));
       }
 
       if (plotStyle !== undefined) {
-        const styleProblem = plotStyleProblem(plotStyle);
+        const styleProblem =
+          plotStyleProblem(plotStyle) ??
+          // A name of no problem is a string.
+          plotStyleTableModeProblem(String(plotStyle), this.#plotStyles?.named !== undefined);
 
         if (styleProblem) fail("layout", styleProblem);
       }
 
-      // SAFETY: `plotStyleProblem` has found a table given to be one of PLOT_STYLE_TABLES.
-      const table = plotStyle as PlotStyleTable | undefined;
+      // SAFETY: `plotStyleProblem` has found a table given to be a table's file name.
+      const table = plotStyle as string | undefined;
 
       const handles = validLayoutHandles(requested);
       const what = `the layout ${JSON.stringify(requested)}`;
@@ -8635,6 +8872,10 @@ export class DrawingBuilder<
 
     if (this.#pointStyle) drawing = { ...drawing, pointStyle: this.#pointStyle };
 
+    if (this.#fonts.length > 0) drawing = { ...drawing, fonts: this.#fonts };
+
+    if (this.#plotStyles) drawing = { ...drawing, plotStyles: this.#plotStyles };
+
     return drawing;
   }
 
@@ -8658,7 +8899,10 @@ export class DrawingBuilder<
     > = {
       at: pt(at),
       value,
-      height: positive(role ? role.height : (options.height ?? 0.125), "height"),
+      height: positive(
+        role ? role.height : (options.height ?? this.#fixedHeight(options.style) ?? 0.125),
+        "height",
+      ),
       rotation: kept(options.rotation ?? 0, "rotation"),
     };
 
@@ -8795,7 +9039,8 @@ export class DrawingBuilder<
         ? STANDARD_FONT
         : (this.#textStyles.get(layerKey(style))?.font ?? STANDARD_FONT);
 
-    const problem = paragraphProblemIn(parseParagraph(value), font);
+    const parsed = parseParagraph(value, this.#fonts);
+    const problem = paragraphProblemIn(parsed, font) ?? this.#facesProblem(parsed.faces, style);
 
     if (problem) refuse(rule, `${about}${problem}`);
 
@@ -8960,6 +9205,7 @@ export class DrawingBuilder<
         ...this.#style(o),
         ...color,
         ...transparency,
+        ...this.#plotStyleOf(o),
       } as Entity;
 
       (this.#open ?? this.#sheet ?? { entities: this.#entities }).entities.push(made);
@@ -9077,6 +9323,19 @@ export class DrawingBuilder<
     return {
       color: Array.isArray(color) ? [color[0], color[1], color[2]] : (color as EntityColor),
     };
+  }
+
+  /** The named plot style an entity is stored with: none for its layer's. */
+  #plotStyleOf(options: EntityGiven): Pick<Line, "plotStyle"> {
+    const plotStyle = options.plotStyle;
+
+    if (plotStyle === undefined) return {};
+    const problem = plotStyleUseProblem(plotStyle, { plotStyles: this.#plotStyles });
+
+    if (problem) refuse("plot-style", problem);
+
+    // SAFETY: `plotStyleUseProblem` has found it to be one of the drawing's styles.
+    return { plotStyle: plotStyle as string };
   }
 
   /** The transparency an entity is stored with: none for ByLayer. */
@@ -9291,6 +9550,30 @@ export class DrawingBuilder<
     return stored;
   }
 
+  /** What is wrong with the registered faces a paragraph's `\f` codes name, in its style. */
+  #facesProblem(
+    faces: readonly TextFont[] | undefined,
+    style: string | undefined,
+  ): string | undefined {
+    if (faces === undefined || faces.length === 0) return undefined;
+    const held = style === undefined ? undefined : this.#textStyles.get(layerKey(style));
+
+    return held && textFontOf(held) ? undefined : PARAGRAPH_FACE_OUTSIDE;
+  }
+
+  /** The fixed height of the text style a text names, or undefined for a style of none. */
+  #fixedHeight(choice: unknown): number | undefined {
+    if (isObjectOrArray(choice)) {
+      const { height }: { readonly height?: unknown } = choice;
+
+      return isNumber(height) ? height : undefined;
+    }
+
+    return isString(choice) && choice.length <= 255
+      ? this.#textStyles.get(layerKey(choice))?.height
+      : undefined;
+  }
+
   /**
    * The name of the text style a text asks for, in the spelling the drawing has it. A
    * definition is defined first if the drawing does not have it.
@@ -9338,9 +9621,17 @@ export class DrawingBuilder<
       definition.font,
       definition.widthFactor ?? 1,
       definition.obliqueAngle ?? 0,
+      this.#fonts,
     );
 
     if (problem) refuse("text-style", `${label}: ${problem}`);
+    const fixed: unknown = definition.height;
+
+    if (fixed !== undefined) {
+      const heightProblem = isNumber(fixed) ? sizeProblem(fixed) : "height must be a number";
+
+      if (heightProblem) refuse("text-style", `${label}: height: ${heightProblem}`);
+    }
 
     // SAFETY: `textStyleProblem` has found the name and the font to be strings, and the factor
     // and the angle numbers.
@@ -9363,12 +9654,13 @@ export class DrawingBuilder<
       const same =
         existing.font === font &&
         (existing.widthFactor ?? 1) === widthFactor &&
-        (existing.obliqueAngle ?? 0) === obliqueAngle;
+        (existing.obliqueAngle ?? 0) === obliqueAngle &&
+        existing.height === fixed;
 
       if (!same) {
         refuse(
           "text-style",
-          `${label}: the drawing has a text style of this name with another font, width factor or oblique angle. Pass its name, or change it with textStyle()`,
+          `${label}: the drawing has a text style of this name with another font, width factor, oblique angle or height. Pass its name, or change it with textStyle()`,
         );
       }
 
@@ -9381,6 +9673,13 @@ export class DrawingBuilder<
     if (widthFactor !== 1) style = { ...style, widthFactor };
 
     if (obliqueAngle !== 0) style = { ...style, obliqueAngle };
+
+    // A number, as checked above.
+    if (isNumber(fixed)) style = { ...style, height: fixed };
+    // A face's measurements travel with the style, as a read's do.
+    const face = fontInfo(font) ? undefined : faceOfFile(this.#fonts, font);
+
+    if (face) style = bindFace(style, face);
     this.#textStyles.set(key, style);
 
     if (!this.#textStylesAudited.has(auditKey)) this.#textStylesAudited.set(auditKey, name);

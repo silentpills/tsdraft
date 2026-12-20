@@ -501,6 +501,7 @@ const INSUNITS = new Map<number, Drawing["units"]>([
   [4, "mm"],
   [5, "cm"],
   [6, "m"],
+  [21, "ftUS"],
 ]);
 
 /**

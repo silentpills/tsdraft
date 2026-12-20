@@ -48,6 +48,7 @@ const styled = {
   linetypeScale: 2,
   color: [10, 200, 30],
   transparency: 50,
+  plotStyle: "Black",
 } as const;
 
 const justified = { style: "NOTES", align: "center", valign: "middle" } as const;
@@ -144,6 +145,7 @@ export const kinds = {
     scale: [2, 2],
     rotation: 30,
     attributes: { TAG: "T-1" },
+    plotStyle: "Black",
   },
   "linear-dimension": {
     kind: "linear-dimension",
@@ -570,6 +572,8 @@ export const full: Required<Drawing> & {
   imageFrame: false,
   underlayFrame: "screen",
   wipeoutFrame: false,
+  fonts: [],
+  plotStyles: { table: "Apollo.stb", named: ["Black"] },
   pointStyle: { figure: "cross", circle: true, square: true, size: { percent: 10 } },
   linetypes: [
     {
@@ -613,7 +617,7 @@ export const full: Required<Drawing> & {
       lines: [{ angle: 45, base: [0, 0], offset: [0, 0.25], dashes: [0.5, -0.25, 0, -0.25] }],
     },
   ],
-  textStyles: [{ name: "NOTES", font: "Arial", widthFactor: 0.9, obliqueAngle: 10 }],
+  textStyles: [{ name: "NOTES", font: "Arial", widthFactor: 0.9, obliqueAngle: 10, height: 0.1 }],
   dimensionStyles: [
     {
       name: "DIMS",
@@ -729,6 +733,8 @@ export const full: Required<Drawing> & {
       frozen: false,
       locked: true,
       plot: false,
+      description: "Walls",
+      plotStyle: "Black",
     },
   ],
   blocks: [
@@ -804,7 +810,7 @@ export const full: Required<Drawing> & {
     {
       name: "C-101",
       paper: "ARCH D",
-      plotStyle: "acad.ctb",
+      plotStyle: "Apollo.stb",
       viewports: [
         {
           id: "view",

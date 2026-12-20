@@ -297,11 +297,11 @@ test("literal mistakes in a standard are compile errors and runtime errors", () 
   throws(() => defineStandard({ ...alone, paperUnits: "cm" }), /paperUnits must be "in" or "mm"/);
   // @ts-expect-error: sheets are one drawing, or a file each.
   throws(() => defineStandard({ ...base, sheetFiles: "many" }), /sheetFiles must be/);
-  // @ts-expect-error: a plot style table must be one the leading CAD app installs.
-  throws(() => defineStandard({ ...base, plotStyle: "pens.ctb" }), /plot style table must be/);
+  // @ts-expect-error: a plot style table is a .ctb or .stb file.
+  throws(() => defineStandard({ ...base, plotStyle: "pens.pc3" }), /plot style table must be/);
   throws(
     // @ts-expect-error: a sheet format's own plot style table too.
-    () => defineStandard({ ...base, sheetFormats: { s: { ...sheet, plotStyle: "pens.ctb" } } }),
+    () => defineStandard({ ...base, sheetFormats: { s: { ...sheet, plotStyle: "pens.pc3" } } }),
     /plot style table must be/,
   );
   throws(

@@ -115,6 +115,10 @@ These drawings demonstrate the library. Do not use them for construction.
 Coordinates are in drawing units with Y pointing up, as in CAD. Angles are in
 degrees, counterclockwise from +X. Layer colors are numbers from the color index CAD programs share.
 
+Drawing units are `"in"`, `"ft"`, `"ftUS"`, `"mm"`, `"cm"` or `"m"`. US survey feet, `"ftUS"`, are
+stored as `$INSUNITS` 21. Plot scales take them as international feet, 2 parts per million
+shorter.
+
 `toSVG` draws the drawing as it plots, an insert as what its block draws where the insert
 puts it. Each layer is drawn in the color the leading CAD app plots its
 index in, from 1 to 255. Index 7 is black on paper and white on a dark screen, so it is drawn

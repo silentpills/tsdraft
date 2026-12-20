@@ -18,6 +18,7 @@ import type {
   EntityColor,
   HatchGradient,
   Leader,
+  PlotStyles,
   Point,
   Rgb,
   TableStyle,
@@ -25,7 +26,14 @@ import type {
 } from "./drawing.ts";
 import { clamped, fitSpline, SPLINE_DEGREE_MOST, type FittedSpline } from "./curves.ts";
 import type { PaperUnit } from "./paper.ts";
-import { paperInfo, PLOT_STYLE_TABLES, type Paper, type PlotStyleTable } from "./papers.ts";
+import {
+  paperInfo,
+  PLOT_STYLE_TABLES,
+  type CustomPaper,
+  type LayoutPaper,
+  type Paper,
+  type PlotStyleTable,
+} from "./papers.ts";
 import {
   ARROWHEAD_BLOCKS,
   arrowheadInfo,
@@ -52,6 +60,13 @@ import {
 import { isPaperUnit, isUnits, modelLength } from "./units.ts";
 import { fifteenDigits, isTooLarge, sixteenDigits, written, writtenAngle } from "./format.ts";
 import { fontInfo, FONTS, STANDARD_TEXT_STYLE, type Font } from "./fonts.ts";
+import { faceOfFile, type TextFont } from "./text-font.ts";
+import {
+  namedPlotting,
+  plotStyleKey,
+  plotStyleNames,
+  plotStyleTableModeProblem,
+} from "./plot-styles.ts";
 import {
   parseParagraph,
   PARAGRAPH_CONTROL,
@@ -426,10 +441,10 @@ const LAYOUT_NAME_MODEL =
   "A layout cannot be named Model, in any case of its letters. The leading CAD app keeps that name for the model tab: it discards a drawing whose layout is named MODEL, takes a layout named model for the model tab's own and loses its sheet, and never finishes opening a drawing with a second layout named Model";
 
 const PAPER =
-  'A paper must be one of PAPERS, the full-bleed sizes of the leading CAD app\'s DWG To PDF.pc3, such as "ARCH D", each laid out landscape. A page setup names its paper as the plotter does, and that app plots nothing for a layout whose paper the plotter knows neither by its name nor by its size';
+  'A paper must be one of PAPERS, the full-bleed sizes of the leading CAD app\'s DWG To PDF.pc3, such as "ARCH D", each laid out landscape; or a custom size the firm adds to that plotter, { name, width, height }, with a name of 1 to 64 characters that a file name may hold and each side above 0 and at most 200 inches. A page setup names its paper as the plotter does, and that app plots nothing for a layout whose paper the plotter knows neither by its name nor by its size';
 
 const PLOT_STYLE =
-  'A plot style table must be "monochrome.ctb", "acad.ctb", "Grayscale.ctb" or "DWF Virtual Pens.ctb", which the leading CAD app installs. That app plots a layout whose plot style table it does not have with no table, each pen in its own color';
+  'A plot style table must be named by its file alone: "monochrome.ctb", "acad.ctb", "Grayscale.ctb" or "DWF Virtual Pens.ctb", which the leading CAD app installs, or a firm\'s own, such as "Apollo.ctb" or "Apollo.stb", 1 to 255 characters that end in .ctb or .stb with no folder and none of \\ / : * ? " < > |. That app plots a layout whose plot style table it does not have with no table, each pen in its own color, so install a firm\'s table beside its own';
 
 const SHEET_NUMBER_LENGTH = "A sheet number has 1 to 64 characters";
 
@@ -479,7 +494,7 @@ const STANDARD_STYLE =
   "The text style Standard is in every drawing, with the font txt.shx, and cannot be defined. The leading CAD app keeps the first style of a name and skips a second";
 
 const FONT =
-  'A font must be one of FONTS, the fonts the 2025 release of the leading CAD app or Windows installs: an SHX font by its file name, such as "txt.shx", or a TrueType font by its typeface, such as "Arial". That app draws text in a font it does not have in another font, and its AUDIT reports nothing';
+  'A font must be one of FONTS, the fonts the 2025 release of the leading CAD app or Windows installs: an SHX font by its file name, such as "txt.shx", or a TrueType font by its typeface, such as "Arial"; or the file of a face the drawing registers in createDrawing({ fonts }), such as "IBMPlexSansCondensed-Bold.ttf". That app draws text in a font it does not have in another font, and its AUDIT reports nothing';
 
 const OBLIQUE =
   "An oblique angle must be from -85 to 85 degrees. The leading CAD app's AUDIT reports a text style or a text slanted further";
@@ -1141,10 +1156,16 @@ export type LayoutName<N extends string> = string extends N
 /** Resolves to `P` when it is one of `PAPERS`, and to the error message otherwise. */
 export type PaperOf<P extends string> = string extends P ? P : P extends Paper ? P : typeof PAPER;
 
-/** Resolves to `P` when it is one of `PLOT_STYLE_TABLES`, and to the error message otherwise. */
+/** A layout's paper as `layout()` takes it: one of `PAPERS`, or a custom size. */
+export type LayoutPaperOf<P extends string> = PaperOf<P> | CustomPaper;
+
+/**
+ * Resolves to `P` when it is one of `PLOT_STYLE_TABLES` or a table's file, `.ctb` or `.stb`, and to
+ * the error message otherwise.
+ */
 export type PlotStyleOf<P extends string> = string extends P
   ? P
-  : P extends PlotStyleTable
+  : P extends PlotStyleTable | `${string}.${"ctb" | "stb" | "CTB" | "STB"}`
     ? P
     : typeof PLOT_STYLE;
 
@@ -1203,7 +1224,11 @@ type CheckedScale<S> = S extends number
     : S;
 
 /** Resolves to `F` when it is one of `FONTS`, and to the error message otherwise. */
-export type FontOf<F extends string> = string extends F ? F : F extends Font ? F : typeof FONT;
+export type FontOf<F extends string> = string extends F
+  ? F
+  : F extends Font | `${string}.ttf` | `${string}.TTF`
+    ? F
+    : typeof FONT;
 
 /**
  * Resolves to `N` when it is a width factor that is written as 0.01 to 100, and to the error
@@ -3384,9 +3409,10 @@ export function isStandardTextStyle(name: string): boolean {
  * with a field of the wrong type.
  *
  * @param name - The style's name.
- * @param font - One of `FONTS`.
+ * @param font - One of `FONTS`, or the file of a face of `fonts`.
  * @param widthFactor - How wide each character is drawn, as a share of its own width.
  * @param obliqueAngle - The slant of each character, in degrees to the right.
+ * @param fonts - The faces the drawing registers.
  * @returns The problem, or undefined.
  */
 export function textStyleProblem(
@@ -3394,6 +3420,7 @@ export function textStyleProblem(
   font: unknown,
   widthFactor: unknown | number = 1,
   obliqueAngle: unknown | number = 0,
+  fonts?: readonly TextFont[],
 ): string | undefined {
   if (!isString(name)) return "A text style's name must be a string";
   const nameError = textStyleNameProblem(name);
@@ -3402,12 +3429,17 @@ export function textStyleProblem(
 
   if (isStandardTextStyle(name)) return STANDARD_STYLE;
 
-  return fontProblem(font) ?? widthFactorProblem(widthFactor) ?? obliqueAngleProblem(obliqueAngle);
+  return (
+    fontProblem(font, fonts) ?? widthFactorProblem(widthFactor) ?? obliqueAngleProblem(obliqueAngle)
+  );
 }
 
-/** Returns what is wrong with a font, or undefined when it is one of `FONTS`. Its type is `FontOf`. */
-export function fontProblem(font: unknown): string | undefined {
-  return isString(font) && fontInfo(font) ? undefined : FONT;
+/**
+ * Returns what is wrong with a font, or undefined when it is one of `FONTS` or the file of a face
+ * of `fonts`, a drawing's registered faces. Its type is `FontOf`.
+ */
+export function fontProblem(font: unknown, fonts?: readonly TextFont[]): string | undefined {
+  return isString(font) && (fontInfo(font) || faceOfFile(fonts, font)) ? undefined : FONT;
 }
 
 /** Returns what is wrong with a width factor, or undefined. Its type is `WidthFactor`. */
@@ -4616,7 +4648,107 @@ export function sheetNumberProblem(number: unknown): string | undefined {
  * takes a value of any type so that `lint` can report a drawing built by hand.
  */
 export function paperProblem(paper: unknown): string | undefined {
-  return isString(paper) && paperInfo(paper) !== undefined ? undefined : PAPER;
+  // SAFETY: `paperInfo` reads a custom paper field by field, as from plain JavaScript.
+  return (isString(paper) || isObjectOrArray(paper)) &&
+    paperInfo(paper as LayoutPaper) !== undefined
+    ? undefined
+    : PAPER;
+}
+
+/** The longest name of a plot style or of a plot style table. */
+const PLOT_STYLE_LONGEST = 255;
+
+export const PLOT_STYLE_NAME =
+  'A plot style is named by 1 to 255 characters with no space at either end, no control character and none of \\ / : * ? " < > | = ; , or `';
+
+/**
+ * What is wrong with the name of a plot style table, or undefined: a file name of 1 to 255
+ * characters that ends in `.ctb`, a color-dependent table, or `.stb`, a table of named styles,
+ * with no folder and none of the characters a Windows file name cannot hold.
+ */
+export function plotStyleTableNameProblem(table: unknown): string | undefined {
+  return isString(table) &&
+    table.length <= PLOT_STYLE_LONGEST &&
+    !hasControl(table) &&
+    /^[^\\/:*?"<>|]+\.(ctb|stb)$/i.test(table) &&
+    table.trim() === table
+    ? undefined
+    : PLOT_STYLE;
+}
+
+/** What is wrong with a plot style's name, or undefined. */
+export function plotStyleNameProblem(name: unknown): string | undefined {
+  return isString(name) &&
+    name.length > 0 &&
+    name.length <= PLOT_STYLE_LONGEST &&
+    !hasControl(name) &&
+    !/[\\/:*?"<>|=;,`]/.test(name) &&
+    name.trim() === name
+    ? undefined
+    : PLOT_STYLE_NAME;
+}
+
+/** What is wrong with a drawing's `plotStyles`, or undefined, as from plain JavaScript. */
+export function plotStylesProblem(given: unknown): string | undefined {
+  if (!isRecord(given)) return "plotStyles must be an object: { table, named }";
+  const [other] = Object.keys(given).filter((key) => key !== "table" && key !== "named");
+
+  if (other !== undefined) return `plotStyles has no field ${JSON.stringify(other)}`;
+  const { table, named } = given;
+
+  if (named !== undefined) {
+    if (!Array.isArray(named)) return "plotStyles.named must be a list of style names";
+
+    for (const name of named) {
+      const problem = plotStyleNameProblem(name);
+
+      if (problem) return `plotStyles.named: ${problem}`;
+    }
+  }
+
+  if (table === undefined) return undefined;
+
+  const problem =
+    plotStyleTableNameProblem(table) ??
+    // A name of no problem is a string.
+    plotStyleTableModeProblem(String(table), named !== undefined);
+
+  return problem && `plotStyles.table: ${problem}`;
+}
+
+/**
+ * What is wrong with a layer's or an entity's plot style in a drawing, or undefined: it plots
+ * with named plot styles, and the style is one of them, `Normal` among them.
+ */
+export function plotStyleUseProblem(
+  name: unknown,
+  drawing: { readonly plotStyles?: PlotStyles | undefined },
+): string | undefined {
+  const problem = plotStyleNameProblem(name);
+
+  if (problem || !isString(name)) return problem;
+
+  if (!namedPlotting(drawing)) {
+    return "The drawing plots by color, where a layer or an entity has no plot style of its own. Give createDrawing plotStyles with its named styles";
+  }
+
+  const key = plotStyleKey(name);
+  const names = plotStyleNames(drawing);
+
+  return names.some((style) => plotStyleKey(style) === key)
+    ? undefined
+    : `The plot style ${JSON.stringify(name)} is not one of the drawing's plotStyles.named, ${names.join(", ")}`;
+}
+
+/**
+ * Returns what is wrong with a layer's description, or undefined: a string of at most 255
+ * characters with no control character, which the leading CAD app holds in the layer's extended
+ * data.
+ */
+export function layerDescriptionProblem(description: unknown): string | undefined {
+  return isString(description) && description.length <= 255 && !hasControl(description)
+    ? undefined
+    : "A layer's description is a string of at most 255 characters with no control character";
 }
 
 /**
@@ -4625,7 +4757,7 @@ export function paperProblem(paper: unknown): string | undefined {
  * The type of the option is the list itself, so the rule needs no type of its own.
  */
 export function plotStyleProblem(table: unknown): string | undefined {
-  return isOneOf(PLOT_STYLE_TABLES, table) ? undefined : PLOT_STYLE;
+  return isOneOf(PLOT_STYLE_TABLES, table) ? undefined : plotStyleTableNameProblem(table);
 }
 
 /** What a viewport must be, for a drawing built without the builder. */

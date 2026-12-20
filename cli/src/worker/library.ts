@@ -123,6 +123,8 @@ export interface Library extends OlderShxKey {
   /** What a viewport shows, and the papers. A copy of tsdraft from before layouts has neither. */
   readonly viewportView?: (viewport: Viewport, paperUnits: PaperUnit, units: Units) => ViewportView;
   readonly PAPERS?: Readonly<Record<string, PaperInfo>>;
+  /** A layout's paper, a custom size among them. A copy of tsdraft from before custom sizes has none. */
+  readonly paperInfo?: typeof import("tsdraft").paperInfo;
   /** The fonts a text style may have. A copy of tsdraft from before text styles has none. */
   readonly FONTS?: Readonly<Record<string, { readonly family: string }>>;
   readonly textFontOf?: typeof import("tsdraft").textFontOf;

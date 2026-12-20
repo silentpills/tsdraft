@@ -37,8 +37,10 @@ const OBJECT_HANDLES: readonly Field[] = [
 ];
 
 /**
- * Common entity fields (spec 20.2 and 20.4.1). AC1032 omits the nolinks bit, puts material flags
- * before plot style flags, and has four bits after the shadow flags.
+ * Common entity fields (spec 20.2 and 20.4.1). AC1032 omits the nolinks bit and puts the material
+ * and shadow flags before the plot style flags: a line the ODA's converter wrote with a plot style
+ * of its own, from a DXF made for the purpose, holds 3 there, and its handle stream holds the
+ * style's handle and nothing more only when they are read in this order.
  */
 const ENTITY_HEAD: readonly Field[] = [
   f("handle", "XH"),
@@ -55,8 +57,8 @@ const ENTITY_HEAD: readonly Field[] = [
   // 0: by layer. 1: by block. 2: continuous. 3: a handle is stored.
   f("linetypeFlags", "BB"),
   f("materialFlags", "BB", { from: R2007 }),
-  f("plotStyleFlags", "BB"),
   f("shadowFlags", "RC", { from: R2007 }),
+  f("plotStyleFlags", "BB"),
   f("hasFullVisualStyle", "B", { from: R2010 }),
   f("hasFaceVisualStyle", "B", { from: R2010 }),
   f("hasEdgeVisualStyle", "B", { from: R2010 }),

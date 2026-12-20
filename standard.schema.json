@@ -1313,6 +1313,10 @@
           "$ref": "#/$defs/writing",
           "description": "In a drawing in feet"
         },
+        "ftUS": {
+          "$ref": "#/$defs/writing",
+          "description": "In a drawing in US survey feet"
+        },
         "mm": {
           "$ref": "#/$defs/writing",
           "description": "In a drawing in millimetres"

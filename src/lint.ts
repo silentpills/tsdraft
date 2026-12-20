@@ -72,7 +72,7 @@ import {
   validLeaderStyleHandle,
 } from "./leaders.ts";
 import { leaderPlacesBlock, leaderRepeats } from "./leader-walks.ts";
-import { paperInfo, type PaperInfo } from "./papers.ts";
+import { paperInfo, type LayoutPaper, type PaperInfo } from "./papers.ts";
 import { isUnits } from "./units.ts";
 import type { Standard } from "./standard/document.ts";
 import { lintStandard } from "./standard/lint.ts";
@@ -104,7 +104,9 @@ import {
   validTableStyleHandle,
 } from "./tables.ts";
 import { tableCost, tableRepeats } from "./table-walks.ts";
-import { parseParagraph, type ParsedParagraph } from "./paragraph-codes.ts";
+import { PARAGRAPH_FACE_OUTSIDE, parseParagraph, type ParsedParagraph } from "./paragraph-codes.ts";
+import { faceOfFile, type TextFont } from "./text-font.ts";
+import { namedPlotting, plotStyleTableModeProblem } from "./plot-styles.ts";
 import { BUILT_IN_LINETYPES, builtInLinetype } from "./linetypes.ts";
 import {
   IMAGE_CLIP_MOST,
@@ -197,6 +199,9 @@ import {
   scaleProblem,
   shown,
   sizeProblem,
+  layerDescriptionProblem,
+  plotStylesProblem,
+  plotStyleUseProblem,
   textAlignProblem,
   hasParagraphCode,
   MIDDLE_VERTICAL,
@@ -296,6 +301,7 @@ export type LintRule =
   | "undefined-block"
   | "block-cycle"
   | "layout"
+  | "plot-style"
   | "duplicate-layout"
   | "viewport"
   | "link"
@@ -690,21 +696,32 @@ export function lintWithin(drawing: Drawing, options: LintOptions, most: number)
 
   /** What is wrong with a paragraph's value in its style's font, read once for a long one. */
   const paragraphChecks = new Strings<
-    Pick<ParsedParagraph, "problem" | "ownDiameter" | "columnBreak">
+    Pick<ParsedParagraph, "problem" | "ownDiameter" | "columnBreak" | "faces">
   >();
+
+  /** The faces the drawing registers, which a style names by its file. */
+  const faces: readonly TextFont[] | undefined = Array.isArray(drawing.fonts)
+    ? drawing.fonts
+    : undefined;
 
   /** What is wrong with a paragraph's value, and whether it holds a `\N`. */
   const checkParagraph = (value: string, font: unknown): [string | undefined, boolean] => {
     let found = value.length < LONG ? undefined : paragraphChecks.get(value);
 
     if (!found) {
-      const { problem, ownDiameter, columnBreak } = parseParagraph(value);
-      found = { problem, ownDiameter, columnBreak };
+      const parsed = parseParagraph(value, faces);
+      const { problem, ownDiameter, columnBreak } = parsed;
+      found = { problem, ownDiameter, columnBreak, ...(parsed.faces && { faces: parsed.faces }) };
 
       if (value.length >= LONG) paragraphChecks.set(value, found);
     }
 
-    return [paragraphProblemIn(found, font), found.columnBreak];
+    const outside =
+      found.faces !== undefined && !(isString(font) && faceOfFile(faces, font))
+        ? PARAGRAPH_FACE_OUTSIDE
+        : undefined;
+
+    return [paragraphProblemIn(found, font) ?? outside, found.columnBreak];
   };
 
   /** What is wrong with each columns object a paragraph gives, apart from its width. */
@@ -983,7 +1000,7 @@ export function lintWithin(drawing: Drawing, options: LintOptions, most: number)
   // SAFETY: the drawing is an object that is not an array, which the check of its fields takes.
   malformed(WALKABLE.drawing as Check, drawing, "", "format");
 
-  if (!["in", "ft", "mm", "cm", "m"].includes(drawing.units)) {
+  if (!["in", "ft", "ftUS", "mm", "cm", "m"].includes(drawing.units)) {
     out.push({
       rule: "units",
       severity: "error",
@@ -1346,6 +1363,36 @@ export function lintWithin(drawing: Drawing, options: LintOptions, most: number)
     [layerAuditKey(STANDARD_TEXT_STYLE), STANDARD_TEXT_STYLE],
   ]);
 
+  const fonts: unknown = drawing.fonts;
+
+  if (fonts !== undefined) {
+    const isRegisteredFace = (face: unknown): boolean => {
+      if (!isObjectOrArray(face) || Array.isArray(face)) return false;
+      const { file, family }: { readonly file?: unknown; readonly family?: unknown } = face;
+
+      return isString(file) && /\.ttf$/i.test(file) && isString(family) && family.length > 0;
+    };
+
+    // `Array.from` reads a hole as undefined, which `every` would pass over.
+    if (r12) {
+      out.push({ rule: "text-style", severity: "error", message: `fonts: ${R12_ONLY.text}` });
+    } else if (!Array.isArray(fonts) || !Array.from(fonts).every(isRegisteredFace)) {
+      out.push({
+        rule: "text-style",
+        severity: "error",
+        message: "fonts must be a list of faces from readFontFace, each with its file and family",
+      });
+    }
+  }
+
+  const plotStyles: unknown = drawing.plotStyles;
+
+  if (plotStyles !== undefined) {
+    const problem = r12 ? `plotStyles: ${R12_ONLY.layerStates}` : plotStylesProblem(plotStyles);
+
+    if (problem) out.push({ rule: "plot-style", severity: "error", message: problem });
+  }
+
   const styleList = listed<TextStyle>("textStyles", "text-style");
   each(styleList, "textStyles", "text-style", TYPED.textStyle, (style, i) => {
     if (malformed(WALKABLE.textStyle, style, `textStyles[${i}]`, "text-style")) return;
@@ -1361,9 +1408,22 @@ export function lintWithin(drawing: Drawing, options: LintOptions, most: number)
       return;
     }
 
-    const problem = textStyleProblem(style.name, style.font, style.widthFactor, style.obliqueAngle);
+    const problem = textStyleProblem(
+      style.name,
+      style.font,
+      style.widthFactor,
+      style.obliqueAngle,
+      faces,
+    );
 
     if (problem) error("text-style", `${label}: ${problem}`);
+    const fixed: unknown = style.height;
+
+    if (fixed !== undefined) {
+      const heightProblem = isNumber(fixed) ? sizeProblem(fixed) : "height must be a number";
+
+      if (heightProblem) error("text-style", `${label}: height: ${heightProblem}`);
+    }
 
     if (!isString(style.name)) return;
     const key = layerKey(style.name);
@@ -1514,6 +1574,20 @@ export function lintWithin(drawing: Drawing, options: LintOptions, most: number)
       const flagProblem = layerFlagProblem(state, layer[state]);
 
       if (flagProblem) error("layer-state", `${label}: ${flagProblem}`);
+    }
+
+    if (layer.description !== undefined) {
+      const problem =
+        (r12 ? R12_ONLY.layerStates : undefined) ?? layerDescriptionProblem(layer.description);
+
+      if (problem) error("layer-state", `${label}: ${problem}`);
+    }
+
+    if (layer.plotStyle !== undefined) {
+      const problem =
+        (r12 ? R12_ONLY.layerStates : undefined) ?? plotStyleUseProblem(layer.plotStyle, drawing);
+
+      if (problem) error("plot-style", `${label}: ${problem}`);
     }
 
     const states = layer.off || layer.frozen || layer.locked || layer.plot === false;
@@ -3013,6 +3087,15 @@ export function lintWithin(drawing: Drawing, options: LintOptions, most: number)
         if (problem) add("entity-transparency", "error", problem);
       }
 
+      const plotStyle: unknown = "plotStyle" in entity ? entity.plotStyle : undefined;
+
+      if (plotStyle !== undefined) {
+        const problem =
+          (r12 ? R12_ONLY.entityStyle : undefined) ?? plotStyleUseProblem(plotStyle, drawing);
+
+        if (problem) add("plot-style", "error", problem);
+      }
+
       if (
         r12 &&
         entity.kind === "polyline" &&
@@ -3489,9 +3572,12 @@ export function lintWithin(drawing: Drawing, options: LintOptions, most: number)
 
     if (!isString(named) || named.length > MAX_LAYOUT_NAME) continue;
     const key = layoutNameKey(named);
-    const paperName: unknown = isRecord(other) ? other.paper : undefined;
+    const paper: unknown = isRecord(other) ? other.paper : undefined;
 
-    if (!targets.has(key)) targets.set(key, isString(paperName) ? paperInfo(paperName) : undefined);
+    // SAFETY: `paperProblem` has found the paper to be one of PAPERS or a custom size.
+    const info = paperProblem(paper) === undefined ? paperInfo(paper as LayoutPaper) : undefined;
+
+    if (!targets.has(key)) targets.set(key, info);
   }
 
   const setSheets: unknown = options?.sheets;
@@ -3553,7 +3639,10 @@ export function lintWithin(drawing: Drawing, options: LintOptions, most: number)
     }
 
     if (layout.plotStyle !== undefined) {
-      const styleProblem = plotStyleProblem(layout.plotStyle);
+      const styleProblem =
+        plotStyleProblem(layout.plotStyle) ??
+        // A table of no problem is a string.
+        plotStyleTableModeProblem(String(layout.plotStyle), namedPlotting(drawing));
 
       if (styleProblem) error("layout", styleProblem);
     }

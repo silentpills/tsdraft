@@ -2,7 +2,7 @@
 // inherited keys and both forms of a call with and without a standard. The rules
 // for a key known only in one form still give their more specific refusals.
 const marked = ["id", "color", "transparency"];
-const entity = [...marked, "linetype", "lineweight", "linetypeScale", "pen", "view"];
+const entity = [...marked, "linetype", "lineweight", "linetypeScale", "pen", "view", "plotStyle"];
 const text = [...entity, "rotation", "align", "valign", "height", "style", "role"];
 const dimension = [...marked, "style", "scale", "text", "textBelow", "textPlacement", "view"];
 const positioned = [...dimension, "textAt", "textMove"];
@@ -22,10 +22,22 @@ export const OPTION_KEYS = {
     "standard",
     "discipline",
     "fields",
+    "fonts",
+    "plotStyles",
   ],
   linetype: ["name", "description", "pattern", "marks"],
-  textStyle: ["name", "font", "widthFactor", "obliqueAngle"],
-  layer: ["color", "linetype", "lineweight", "off", "frozen", "locked", "plot"],
+  textStyle: ["name", "font", "widthFactor", "obliqueAngle", "height"],
+  layer: [
+    "color",
+    "linetype",
+    "lineweight",
+    "off",
+    "frozen",
+    "locked",
+    "plot",
+    "description",
+    "plotStyle",
+  ],
   view: ["scale"],
   line: entity,
   polyline: [...entity, "bulges", "widths", "width", "linetypeGeneration", "radius"],
@@ -72,7 +84,7 @@ export const OPTION_KEYS = {
     "style",
     "role",
   ],
-  insert: [...marked, "rotation", "attributes", "scale", "view"],
+  insert: [...marked, "rotation", "attributes", "scale", "view", "plotStyle"],
   dimensionStyle: [
     ...arrows,
     "extensionOffset",

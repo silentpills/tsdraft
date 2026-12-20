@@ -1,6 +1,6 @@
 // Describes the drawing and its pictures for the command, using the drawing's own
 // library for names, measurements, fonts and colors.
-import type { Block, Drawing, Entity, Layout, Units, Xref } from "tsdraft";
+import type { Block, Drawing, Entity, Layout, PaperInfo, Units, Xref } from "tsdraft";
 import type {
   BlockSummary,
   Box,
@@ -16,6 +16,13 @@ import type { Swatches } from "./protocol.ts";
 import type { Library, Dimension } from "./library.ts";
 import { blockNamed, xrefNamed, type Given } from "./exports.ts";
 
+/** What the drawing's copy of tsdraft knows of a layout's paper: one of its papers, or a custom size. */
+function paperOf(library: Library, layout: Layout): PaperInfo | undefined {
+  const paper = layout.paper;
+
+  return isString(paper) ? library.PAPERS?.[paper] : library.paperInfo?.(paper);
+}
+
 /** The rectangle of a viewport on its sheet and the box of model space it shows. */
 export function viewportBox(
   library: Library,
@@ -23,7 +30,7 @@ export function viewportBox(
   layout: Layout,
   index: number,
 ): { rectangle: Box; shows: Box } | undefined {
-  const paper = library.PAPERS?.[layout.paper];
+  const paper = paperOf(library, layout);
   const viewport = layout.viewports[index];
 
   if (!paper || !viewport || !library.viewportView) return undefined;
@@ -84,7 +91,7 @@ export function fontsIn(library: Library, drawings: readonly Drawing[]): (svg: s
 /** Each layout whose paper tsdraft knows, with each of its viewports that can be worked out. */
 export function layoutSummaries(library: Library, drawing: Drawing): LayoutSummary[] {
   return (drawing.layouts ?? []).flatMap((layout) => {
-    const paper = library.PAPERS?.[layout.paper];
+    const paper = paperOf(library, layout);
 
     if (!paper || !Array.isArray(layout.viewports) || !Array.isArray(layout.entities)) return [];
     // toSVG finds a viewport's layer as CAD does, whatever the case of its name, and draws
@@ -102,7 +109,7 @@ export function layoutSummaries(library: Library, drawing: Drawing): LayoutSumma
     return [
       {
         name: layout.name,
-        paper: layout.paper,
+        paper: isString(layout.paper) ? layout.paper : String(layout.paper?.name),
         paperUnits: paper.units,
         width: paper.width,
         height: paper.height,

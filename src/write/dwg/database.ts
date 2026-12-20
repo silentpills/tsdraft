@@ -75,6 +75,7 @@ import {
   type PlacedAttribute,
 } from "../../blocks.ts";
 import { FONTS, type FontInfo } from "../../fonts.ts";
+import { faceOfFile, storedPitchAndFamily, type TextFont } from "../../text-font.ts";
 import { idHandle } from "../../handles.ts";
 import {
   IMAGE_DICTIONARY,
@@ -196,6 +197,15 @@ import { curveBox, ellipseData, splineData } from "./curves.ts";
 import { isNumber } from "./guards.ts";
 import { HEADER_DEFAULTS } from "./header-defaults.ts";
 import {
+  LAYER_DESCRIPTION_APPLICATION,
+  LAYER_DESCRIPTION_APPLICATION_HANDLE,
+  layoutPlotStyleTable,
+  namedPlotting,
+  NORMAL_PLOT_STYLE,
+  plotStyleHandle,
+  plotStyleNames,
+} from "../../plot-styles.ts";
+import {
   MODEL_PLOT_FLAGS,
   pageSetup,
   paperOf,
@@ -208,6 +218,11 @@ import { autocadFold } from "./names.ts";
 import { arcRadians, capped, dxfDouble, dxfNumber, radians, round6 } from "./numbers.ts";
 import { encodeObject } from "./object-frame.ts";
 import * as S from "../../read/dwg/object-schemas.ts";
+import {
+  DICTIONARY_WITH_DEFAULT_FIELDS,
+  EXTRA_TYPE,
+  PLACEHOLDER_FIELDS,
+} from "../../read/dwg/schemas.ts";
 import {
   fieldOf,
   num,
@@ -222,7 +237,7 @@ import { dwgText } from "./text.ts";
 import { activeView } from "./view.ts";
 
 /** `$INSUNITS` codes (DXF Reference, HEADER section). */
-const INSUNITS: Readonly<Record<Units, number>> = { in: 1, ft: 2, mm: 4, cm: 5, m: 6 };
+const INSUNITS: Readonly<Record<Units, number>> = { in: 1, ft: 2, ftUS: 21, mm: 4, cm: 5, m: 6 };
 
 /**
  * Julian day number of 2000-01-01. Dates the leading CAD app would take from the clock are fixed.
@@ -1144,14 +1159,22 @@ function isLeaderArrowhead(name: string): name is LeaderArrowhead {
   return Object.hasOwn(LEADER_ARROWHEADS, name);
 }
 
-/** What tsdraft knows of a font, which `lint` has checked is one of its fonts. */
-function fontOf(style: TextStyle): FontInfo {
+/**
+ * What tsdraft knows of a font, which `lint` has checked is one of its fonts, or the registered
+ * face the style names by its file.
+ */
+function fontOf(style: TextStyle, faces: readonly TextFont[] | undefined): FontInfo | TextFont {
   const fonts: Readonly<Record<string, FontInfo>> = FONTS;
-  const font = fonts[style.font];
+  const font = Object.hasOwn(fonts, style.font) ? fonts[style.font] : faceOfFile(faces, style.font);
 
   if (font === undefined) throw new RangeError(`font ${style.font} is not one of tsdraft's`);
 
   return font;
+}
+
+/** True for a registered face, which names its typeface by its family. */
+function isFace(font: FontInfo | TextFont): font is TextFont {
+  return "capHeight" in font && "italic" in font;
 }
 
 /**
@@ -1532,9 +1555,8 @@ interface Sheet {
   slots: Slot[];
 }
 
-/** The plotter of every layout's page setup, and the plot style table of one that names none. */
+/** The plotter of every layout's page setup. */
 const PLOTTER = "DWG To PDF.pc3";
-const DEFAULT_PLOT_STYLE_TABLE = "monochrome.ctb";
 
 /**
  * The extents of what a layout holds, in paper units: its entities as `drawingExtents` takes them,
@@ -1630,7 +1652,11 @@ export function buildDatabase(
   let seed = 1;
   const next = (): number => seed++;
   const rootDictionary = next();
-  seed += 3; // the DXF's group dictionary, plot style dictionary and plot style
+  // The DXF's group dictionary, plot style dictionary and plot style. A drawing of named plot
+  // styles holds the dictionary, and a placeholder for each style at the handle of its name.
+  const plotStyleDictionary = rootDictionary + 2;
+  seed += 3;
+  const namedStyles = namedPlotting(drawing);
   const modelSpace = next();
   const paperSpace = next();
   // A drawing with a layout has the dictionary of its layouts and a layout for the model tab,
@@ -1696,6 +1722,7 @@ export function buildDatabase(
   const ucsTable = next();
   const acadAppId = next();
   const appIdTable = next();
+  const descriptionAppId = named(LAYER_DESCRIPTION_APPLICATION_HANDLE);
   // The style `Standard`, which the DXF always declares. The leading CAD app adds it to a drawing
   // with no dimension style, and to no other, so it is written beside the drawing's own.
   const standardDimensionStyle = next();
@@ -1903,6 +1930,8 @@ export function buildDatabase(
   const tableDictionary = named(tableStyleDictionaryHandle());
 
   const hasNames =
+    namedStyles ||
+    drawing.layers.some((layer) => layer.description !== undefined) ||
     tableStyles.length > 0 ||
     wipeouts > 0 ||
     placedImages.length > 0 ||
@@ -2150,6 +2179,7 @@ export function buildDatabase(
           : []),
         ...(sheets.length > 0 ? [["ACAD_LAYOUT", layoutDictionary] as const] : []),
         ...(leaderStyles.length > 0 ? [["ACAD_MLEADERSTYLE", leaderDictionary] as const] : []),
+        ...(namedStyles ? [["ACAD_PLOTSTYLENAME", plotStyleDictionary] as const] : []),
         ...(placedUnderlays.length > 0 ? [[UNDERLAY_DICTIONARY, underlayDictionary] as const] : []),
         ...(tableStyles.length > 0 ? [["ACAD_TABLESTYLE", tableDictionary] as const] : []),
         ...(wipeouts > 0 ? [["ACAD_WIPEOUT_VARS", wipeoutVariables] as const] : []),
@@ -2192,7 +2222,32 @@ export function buildDatabase(
     tables: tableStyles.length > 0,
     underlays: placedUnderlays.length > 0,
     variables: hasVariables,
+    plotStyles: namedStyles,
   });
+
+  // The dictionary of plot style names, with `Normal` its default, and a placeholder for each.
+  if (namedStyles) {
+    const styles = plotStyleNames(drawing).map((name): [string, number] => [
+      name,
+      named(plotStyleHandle(name)),
+    ]);
+
+    out.add(plotStyleDictionary, classNumbers.ACDBDICTIONARYWDFLT, DICTIONARY_WITH_DEFAULT_FIELDS, {
+      ...dictionary(
+        plotStyleDictionary,
+        softPointer(rootDictionary),
+        [softPointer(rootDictionary)],
+        styles,
+      ),
+      defaultEntry: hardPointer(named(plotStyleHandle(NORMAL_PLOT_STYLE))),
+    });
+
+    for (const [, handle] of styles) {
+      out.add(handle, EXTRA_TYPE.PLACEHOLDER, PLACEHOLDER_FIELDS, {
+        ...objectHead(handle, softPointer(plotStyleDictionary), [softPointer(plotStyleDictionary)]),
+      });
+    }
+  }
 
   if (placedImages.length > 0) {
     const reactorsOf = new Map<number, Handle[]>();
@@ -2593,6 +2648,10 @@ export function buildDatabase(
     const handle = layerHandles[i]!;
     out.add(handle, S.TYPE.LAYER, S.LAYER_FIELDS, {
       ...tableRecord(handle, layerTable, layer.name),
+      // Its description, in the extended data of the leading CAD app's layer standards.
+      ...(layer.description !== undefined && {
+        eed: [layerDescriptionData(descriptionAppId, layer.description)],
+      }),
       // The dependent bit and the block the layer belongs to. VISRETAIN is 1 in the header.
       ...(layer.xref && { xrefIndexPlus1: 0x100 }),
       values: layerValues(layer),
@@ -2601,7 +2660,9 @@ export function buildDatabase(
       xrefBlock: layer.xref
         ? hardPointer(xrefRecordByName.get(autocadFold(layer.xref))!)
         : NO_HARD_POINTER,
-      plotStyle: NO_HARD_POINTER,
+      plotStyle: namedStyles
+        ? hardPointer(named(plotStyleHandle(layer.plotStyle ?? NORMAL_PLOT_STYLE)))
+        : NO_HARD_POINTER,
       material: NO_HARD_POINTER,
       linetype: hardPointer(linetypeHandle(layer.linetype ?? "Continuous")),
       unknownHandle: NO_HARD_POINTER,
@@ -2614,24 +2675,25 @@ export function buildDatabase(
     table(layerTable, layerHandles),
   );
 
-  // The text styles. A style has no height of its own, so each text keeps its height.
+  // The text styles. A style of no fixed height has 0, so each text keeps its height.
   const textStyle = (
     handle: number,
     name: string,
     fontName: string,
     widthFactor: number,
     obliqueAngle: number,
+    fixedHeight = 0,
   ): Rec => ({
     ...tableRecord(handle, styleTable, name),
     vertical: 0,
     shxFile: 0,
-    fixedHeight: 0,
+    fixedHeight: dxfDouble(fixedHeight),
     widthFactor: dxfDouble(widthFactor),
     // The leading CAD app holds a style's slant to the left as the angle a full turn on, which is
     // what it makes of a negative angle in tsdraft's DXF. A text keeps the negative angle.
     oblique: radians(obliqueAngle < 0 ? obliqueAngle + 360 : obliqueAngle),
     generation: 0,
-    lastHeight: 0.2,
+    lastHeight: fixedHeight > 0 ? dxfDouble(fixedHeight) : 0.2,
     fontName,
     bigFontName: "",
     xrefBlock: NO_HARD_POINTER,
@@ -2645,17 +2707,20 @@ export function buildDatabase(
   );
   textStyles.forEach((style, i) => {
     const handle = textStyleHandles[i]!;
-    const font = fontOf(style);
+    const font = fontOf(style, drawing.fonts);
 
     const rec = textStyle(
       handle,
       style.name,
-      font.file,
+      dwgText(font.file),
       style.widthFactor ?? 1,
       style.obliqueAngle ?? 0,
+      style.height ?? 0,
     );
 
-    if (font.pitchAndFamily !== undefined) {
+    if (isFace(font)) {
+      rec.eed = [typefaceData(acadAppId, font.family, storedPitchAndFamily(font))];
+    } else if (font.pitchAndFamily !== undefined) {
       rec.eed = [typefaceData(acadAppId, style.font, font.pitchAndFamily)];
     }
 
@@ -2682,7 +2747,22 @@ export function buildDatabase(
     unknown: 0,
     xrefBlock: NO_HARD_POINTER,
   });
-  out.add(appIdTable, S.TYPE.APPID_CONTROL, S.APPID_CONTROL_FIELDS, table(appIdTable, [acadAppId]));
+  const described = layers.some((layer) => layer.description !== undefined);
+
+  if (described) {
+    out.add(descriptionAppId, S.TYPE.APPID, S.APPID_FIELDS, {
+      ...tableRecord(descriptionAppId, appIdTable, LAYER_DESCRIPTION_APPLICATION),
+      unknown: 0,
+      xrefBlock: NO_HARD_POINTER,
+    });
+  }
+
+  out.add(
+    appIdTable,
+    S.TYPE.APPID_CONTROL,
+    S.APPID_CONTROL_FIELDS,
+    table(appIdTable, described ? [acadAppId, descriptionAppId] : [acadAppId]),
+  );
   // The dimension styles. A style holds every dimension variable: the ones tsdraft sets, and the
   // rest at the value the header has for it. The table lists its styles a second time, as hard
   // pointers. A style names each dimension that uses it as a reactor, as the leading CAD app's own
@@ -3399,6 +3479,17 @@ export function buildDatabase(
     entities.forEach((e, i) => {
       const slot = taken[i]!;
       const layer = layerOf(e.layer);
+      const plotStyle = "plotStyle" in e ? e.plotStyle : undefined;
+
+      // An entity's own named plot style: flags 3, and the placeholder its name keys.
+      const own = (rec: Rec): Rec =>
+        plotStyle === undefined
+          ? rec
+          : {
+              ...rec,
+              plotStyleFlags: 3,
+              plotStyle: hardPointer(named(plotStyleHandle(plotStyle))),
+            };
 
       if (e.kind === "table") {
         const held = space === undefined ? undefined : tablesHeld.get(`${space}/${i}`);
@@ -3431,7 +3522,7 @@ export function buildDatabase(
           slot.handle,
           classNumbers.IMAGE,
           S.IMAGE_FIELDS,
-          imageRecord(e, slot.handle, reactor, layer, owner),
+          own(imageRecord(e, slot.handle, reactor, layer, owner)),
         );
         out.add(reactor, classNumbers.IMAGEDEF_REACTOR, S.IMAGEDEF_REACTOR_FIELDS, {
           ...objectHead(reactor, ownerRef(reactor, slot.handle)),
@@ -3446,7 +3537,7 @@ export function buildDatabase(
           slot.handle,
           classNumbers.WIPEOUT,
           S.WIPEOUT_FIELDS,
-          wipeoutRecord(e, slot.handle, layer, owner),
+          own(wipeoutRecord(e, slot.handle, layer, owner)),
         );
 
         return;
@@ -3610,7 +3701,7 @@ export function buildDatabase(
           slot.handle,
           classNumbers.PDFUNDERLAY,
           S.PDFUNDERLAY_FIELDS,
-          underlayRecord(e, slot.handle, layer, owner),
+          own(underlayRecord(e, slot.handle, layer, owner)),
         );
 
         return;
@@ -3627,7 +3718,7 @@ export function buildDatabase(
           patternOf,
         );
 
-        out.add(slot.handle, type, fields, rec);
+        out.add(slot.handle, type, fields, own(rec));
 
         return;
       }
@@ -3670,7 +3761,7 @@ export function buildDatabase(
         rec.sequenceEnd = hardOwner(slot.end);
       }
 
-      out.add(slot.handle, S.TYPE.INSERT, S.INSERT_FIELDS, rec);
+      out.add(slot.handle, S.TYPE.INSERT, S.INSERT_FIELDS, own(rec));
 
       if (slot.end === undefined || block === undefined) return;
       (block.attributes ?? []).forEach((definition, n) => {
@@ -4203,7 +4294,8 @@ export function buildDatabase(
         paperSize: "",
         paperUnits: 0,
         plotType: 0, // the display
-        styleSheet: "",
+        // A drawing without plot styles of its own leaves model space's table out.
+        styleSheet: drawing.plotStyles ? layoutPlotStyleTable(drawing, {}) : "",
         scaleType: 0, // fit
         name: "Model",
         tabOrder: 0,
@@ -4290,7 +4382,7 @@ export function buildDatabase(
         paperUnits: paper.units === "in" ? 0 : 1,
         plotRotation: setup.rotation,
         plotType: 5, // the layout
-        styleSheet: layout.plotStyle ?? DEFAULT_PLOT_STYLE_TABLE,
+        styleSheet: layoutPlotStyleTable(drawing, layout),
         scaleType: 16, // 1:1
         name: dwgText(layout.name),
         tabOrder: index + 1,
@@ -4387,7 +4479,10 @@ export function buildDatabase(
     namedObjectsDictionary: hardOwner(rootDictionary),
     layoutDictionary: hardPointer(layoutDictionary),
     plotSettingsDictionary: NO_HARD_POINTER,
-    plotStyleDictionary: NO_HARD_POINTER,
+    plotStyleDictionary: namedStyles ? hardPointer(plotStyleDictionary) : NO_HARD_POINTER,
+    // Without the flag 0x2000 of PSTYLEMODE, the drawing plots with named plot styles.
+    ...(namedStyles &&
+      isNumber(HEADER_DEFAULTS.flags) && { flags: HEADER_DEFAULTS.flags & ~0x2000 }),
     materialDictionary: NO_HARD_POINTER,
     colorDictionary: NO_HARD_POINTER,
     visualStyleDictionary: NO_HARD_POINTER,
@@ -4437,9 +4532,11 @@ export function buildDatabase(
             variable: wipeouts === 0 && pdfFrameWritten,
           })
         : []),
+      ...(namedStyles ? [plotStyleClass(classNumbers)] : []),
     ],
     handSeed,
-    measurement: drawing.units === "in" || drawing.units === "ft" ? 0 : 1,
+    measurement:
+      drawing.units === "in" || drawing.units === "ft" || drawing.units === "ftUS" ? 0 : 1,
     objectCount: out.map.length,
   };
 }
@@ -4514,7 +4611,8 @@ type ClassNumbers = Readonly<
     | "TABLESTYLE"
     | "ACAD_TABLE"
     | "PDFDEFINITION"
-    | "PDFUNDERLAY",
+    | "PDFUNDERLAY"
+    | "ACDBDICTIONARYWDFLT",
     number
   >
 >;
@@ -4535,6 +4633,7 @@ function classNumbersOf(has: {
   readonly tables: boolean;
   readonly underlays: boolean;
   readonly variables: boolean;
+  readonly plotStyles: boolean;
 }): ClassNumbers {
   let next: number = LEADER_CLASS.MLEADERSTYLE;
 
@@ -4553,6 +4652,7 @@ function classNumbersOf(has: {
   const arcLength = take(has.arcLength, 1);
   const table = take(has.tables, 2);
   const underlay = take(has.underlays, has.wipeouts || !has.variables ? 2 : 3);
+  const plotStyles = take(has.plotStyles, 1);
 
   return {
     ...LEADER_CLASS,
@@ -4569,7 +4669,48 @@ function classNumbersOf(has: {
     ACAD_TABLE: table + 1,
     PDFDEFINITION: underlay,
     PDFUNDERLAY: underlay + 1,
+    ACDBDICTIONARYWDFLT: plotStyles,
   };
+}
+
+/**
+ * The class of the dictionary of plot style names, which a drawing of named plot styles holds, as
+ * the ODA's converter lists it: proxy flags 0, version 22 and maintenance version 42.
+ */
+function plotStyleClass(numbers: ClassNumbers): Rec {
+  return {
+    classNumber: numbers.ACDBDICTIONARYWDFLT,
+    proxyFlags: 0,
+    appName: "ObjectDBX Classes",
+    cppName: "AcDbDictionaryWithDefault",
+    dxfName: "ACDBDICTIONARYWDFLT",
+    wasZombie: 0,
+    itemClassId: 0x1f3,
+    instanceCount: 1,
+    dwgVersion: 22,
+    maintenanceVersion: 42,
+    unknown1: 0,
+    unknown2: 0,
+  };
+}
+
+/**
+ * The extended data of a layer's description, as the leading CAD app's layer standards hold it:
+ * an empty string, then the description (spec 28).
+ */
+function layerDescriptionData(app: number, description: string): Eed {
+  const data: number[] = [];
+
+  for (const value of ["", description]) {
+    data.push(0, value.length & 0xff, value.length >> 8);
+
+    for (let i = 0; i < value.length; i++) {
+      const unit = value.charCodeAt(i);
+      data.push(unit & 0xff, unit >> 8);
+    }
+  }
+
+  return { app: hardPointer(app), data };
 }
 
 /**
@@ -4615,7 +4756,7 @@ function underlayClasses(
  * meter, 5 inch, 6 foot (DXF Reference, RASTERVARIABLES). The leading CAD app saves the drawing's
  * own units there.
  */
-const IMAGE_UNITS: Readonly<Record<Units, number>> = { mm: 1, cm: 2, m: 3, in: 5, ft: 6 };
+const IMAGE_UNITS: Readonly<Record<Units, number>> = { mm: 1, cm: 2, m: 3, in: 5, ft: 6, ftUS: 6 };
 
 /**
  * The class list's entries for images (spec 10.2), with how many objects of each the drawing holds,

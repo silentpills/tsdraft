@@ -6,7 +6,7 @@ import { boxOf, type Box } from "./box.ts";
 import { FONT_METRICS, type FontMetrics } from "./font-metrics.ts";
 import { capHeightOf, designUnit, fontInfo, STANDARD_FONT } from "./fonts.ts";
 import { fontMetrics, tableIndex, UNKNOWN } from "./measure.ts";
-import { textFontOf, textInk, type TextFont } from "./text-font.ts";
+import { facesWith, fontFaceKey, textFontOf, textInk, type TextFont } from "./text-font.ts";
 import {
   parseParagraph,
   type ParagraphJustification,
@@ -432,7 +432,7 @@ function faceOf(font: string, metrics: FontMetrics, bold: boolean, fileFont?: Te
   const scale = own ? (capHeightOf(font) ?? 1) / (capHeightOf(font, true) ?? 1) : 1;
 
   return {
-    font: fileFont?.family ?? font,
+    font: fileFont ? fontFaceKey(fileFont) : font,
     ...(fileFont && supplied && { fileFont, available: supplied.available }),
     bold: own !== undefined,
     shx,
@@ -861,7 +861,17 @@ function resolve(pieces: readonly ParagraphPiece[], height: number): Resolved[] 
  * value and never throws.
  */
 export function layoutParagraph(paragraph: ParagraphToMeasure): ParagraphLayout {
-  return layOut(settingsOf(paragraph), parseParagraph(paragraph.value));
+  const settings = settingsOf(paragraph);
+
+  return layOut(settings, parsedIn(settings, paragraph.value));
+}
+
+/**
+ * A paragraph's value read with the faces registered with its style's face, which its `\f` codes
+ * may name.
+ */
+function parsedIn(settings: Settings, value: string): ParsedParagraph {
+  return parseParagraph(value, settings.fileFont && facesWith(settings.fileFont));
 }
 
 /**
@@ -870,7 +880,9 @@ export function layoutParagraph(paragraph: ParagraphToMeasure): ParagraphLayout 
  * a fraction.
  */
 export function layoutDimensionText(paragraph: ParagraphToMeasure): ParagraphLayout {
-  return layOut({ ...settingsOf(paragraph), dimension: true }, parseParagraph(paragraph.value));
+  const settings = settingsOf(paragraph);
+
+  return layOut({ ...settings, dimension: true }, parsedIn(settings, paragraph.value));
 }
 
 /**
@@ -878,7 +890,9 @@ export function layoutDimensionText(paragraph: ParagraphToMeasure): ParagraphLay
  * wider than the width, which breaks before each character whose ink would pass it.
  */
 export function layoutCellText(paragraph: ParagraphToMeasure): ParagraphLayout {
-  return layOut({ ...settingsOf(paragraph), cell: true }, parseParagraph(paragraph.value));
+  const settings = settingsOf(paragraph);
+
+  return layOut({ ...settings, cell: true }, parsedIn(settings, paragraph.value));
 }
 
 /** The text of a dimension's picture where it plots, as `measureParagraph` gives a paragraph. */
@@ -1090,6 +1104,19 @@ function layOut(settings: Settings, parsed: ParsedParagraph): ParagraphLayout {
     !supplied && fontInfo(ownFont)?.file.endsWith(".shx") === true ? ownFont : "simplex.shx";
 
   const faceFor = (format: RunFormat): Face => {
+    const named = format.face;
+    const ink = named && textInk(named);
+
+    // A registered face a `\f` code named, measured by its own file.
+    if (named && ink) {
+      const key = `face|${ink.id}`;
+      let face = faces.get(key);
+
+      if (!face) faces.set(key, (face = faceOf(named.family, ink, false, named)));
+
+      return face;
+    }
+
     if (fileFont && supplied && format.font === undefined && !format.standIn) {
       let face = faces.get("");
 
@@ -2615,12 +2642,12 @@ export function paragraphMeasurer(): ParagraphMeasurer {
     const value = paragraph.value;
     const settings = settingsIn(paragraph);
 
-    if (!long(value)) return layOut(settings, parseParagraph(value));
+    if (!long(value)) return layOut(settings, parsedIn(settings, value));
     const key = keyOf(settings);
     const found = entry(value);
 
     if (found.last?.key !== key) {
-      found.last = { key, layout: layOut(settings, parseParagraph(value)) };
+      found.last = { key, layout: layOut(settings, parsedIn(settings, value)) };
     }
 
     return found.last.layout;
@@ -2631,14 +2658,14 @@ export function paragraphMeasurer(): ParagraphMeasurer {
     let ink: Ink;
     const settings = settingsIn(paragraph);
 
-    if (!long(value)) ink = layOut(settings, parseParagraph(value)).ink;
+    if (!long(value)) ink = layOut(settings, parsedIn(settings, value)).ink;
     else {
       const key = keyOf(settings);
       const found = entry(value);
       found.boxes ??= new Map();
 
       if (found.boxes.has(key)) ink = found.boxes.get(key);
-      else found.boxes.set(key, (ink = layOut(settings, parseParagraph(value)).ink));
+      else found.boxes.set(key, (ink = layOut(settings, parsedIn(settings, value)).ink));
     }
 
     return ink && corners(placer(paragraph), ink);

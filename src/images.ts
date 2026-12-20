@@ -323,4 +323,4 @@ export function* drawingImages(drawing: Drawing): Generator<Image> {
 }
 
 /** RASTERVARIABLES' units of a drawing's units, as the leading CAD app saves them. */
-export const RASTER_UNITS = { in: 5, ft: 6, mm: 1, cm: 2, m: 3 } as const;
+export const RASTER_UNITS = { in: 5, ft: 6, ftUS: 6, mm: 1, cm: 2, m: 3 } as const;

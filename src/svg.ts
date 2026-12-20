@@ -133,7 +133,7 @@ const markedOpaque = (info: RasterInfo): boolean =>
   info.width * info.height > OPAQUE_PIXELS;
 
 import { fontInfo, STANDARD_FONT, capHeightOf } from "./fonts.ts";
-import { textFontOf, type TextFont } from "./text-font.ts";
+import { fontFaceKey, textFontOf, type TextFont } from "./text-font.ts";
 import { fifteenDigits, fmt, written } from "./format.ts";
 import { layerKey, layerKeys } from "./layers.ts";
 import { findLayout, validViewportView } from "./layouts.ts";
@@ -162,10 +162,12 @@ import {
   type ParagraphLayout,
 } from "./paragraphs.ts";
 import { arrowheadInfo, DEFAULT_ARROWHEAD } from "./arrowheads.ts";
-import { DEFAULT_PLOT_STYLE_TABLE, paperInfo } from "./papers.ts";
+import { DEFAULT_PLOT_STYLE_TABLE, paperInfo, paperName, PLOT_STYLE_TABLES } from "./papers.ts";
+import { layoutPlotStyleTable } from "./plot-styles.ts";
 import {
   drawnEllipse,
   idKey,
+  isOneOf,
   isPaperRect,
   linkRectProblem,
   MARK_ORIENTS,
@@ -2612,8 +2614,10 @@ export function svgWithin(
     }
 
     // A sheet is paper: a pen plots in the color its plot style table gives it, and in its own
-    // lineweight unless the table gives every pen one.
-    const table = layout.plotStyle ?? DEFAULT_PLOT_STYLE_TABLE;
+    // lineweight unless the table gives every pen one. A firm's own table, and a table of named
+    // plot styles, which tsdraft does not read, plots as `monochrome.ctb` does, every color black.
+    const named = layoutPlotStyleTable(drawing, layout);
+    const table = isOneOf(PLOT_STYLE_TABLES, named) ? named : DEFAULT_PLOT_STYLE_TABLE;
     const color = (index: number): string => plottedColor(table, index);
     const pen = table === "DWF Virtual Pens.ctb" ? VIRTUAL_PEN_WIDTH : undefined;
     const base = pen ?? DEFAULT_LINEWEIGHT;
@@ -2885,13 +2889,14 @@ export function svgWithin(
     // Each was paid for as it was made.
     for (const link of links) parts.push(link);
 
+    // A read's paper and a custom size say their units and medium, which no list of papers holds.
     const readMedium =
-      readPaper && readPaper !== paperInfo(layout.paper)
-        ? ` data-paper-units="${readPaper.units}" data-medium-rotation="${readPaper.medium.rotation}"`
+      (readPaper && readPaper !== paperInfo(layout.paper)) || !isString(layout.paper)
+        ? ` data-paper-units="${paper.units}" data-medium-rotation="${paper.medium.rotation}"`
         : "";
 
     const head = [
-      `<svg xmlns="http://www.w3.org/2000/svg" data-picture="${SHEET_PICTURE}" viewBox="${frame.join(" ")}" data-layout="${esc(layout.name)}" data-paper="${esc(layout.paper)}"${readMedium}>`,
+      `<svg xmlns="http://www.w3.org/2000/svg" data-picture="${SHEET_PICTURE}" viewBox="${frame.join(" ")}" data-layout="${esc(layout.name)}" data-paper="${esc(paperName(layout.paper))}"${readMedium}>`,
       `  <rect x="0" y="${fmt(-paper.height)}" width="${fmt(paper.width)}" height="${fmt(paper.height)}" fill="#ffffff" data-paper-sheet=""/>`,
       `  <g transform="scale(1 -1)" fill="none" stroke-width="${fmt(base * perHundredth)}" stroke-linecap="round" stroke-linejoin="round">`,
     ];
@@ -4396,7 +4401,7 @@ function textToSvg(
   // The font by its name in `FONTS`, and empty for a font that is not one of them.
   const weight = run?.bold ? ` font-weight="bold"` : "";
 
-  const face = fileFont?.family ?? (font ? named : "");
+  const face = fileFont ? fontFaceKey(fileFont) : font ? named : "";
 
   return `<text transform="${t}"${weight} font-size="${fmt(size)}" font-family="${esc(family)}" data-height="${fmt(e.height)}"${held} xml:space="preserve" fill="${pen.color}" stroke="none" data-font="${esc(face)}" ${mark}>${esc(value)}</text>`;
 }
@@ -5289,7 +5294,11 @@ function letterAt(
 
     if (local > 90 + 1e-9 && local < 270 - 1e-9) {
       const laid = layoutText(inStyle(text, m.style));
-      const trueType = fontInfo(m.style?.font ?? STANDARD_FONT)?.pitchAndFamily !== undefined;
+
+      const trueType =
+        textFontOf(m.style) !== undefined ||
+        fontInfo(m.style?.font ?? STANDARD_FONT)?.pitchAndFamily !== undefined;
+
       const w = trueType ? laid.advances : laid.end - laid.start;
       const r = rad(rotation);
       x += w * Math.cos(r) - height * Math.sin(r);

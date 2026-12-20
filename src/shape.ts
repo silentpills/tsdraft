@@ -615,6 +615,7 @@ function formChecks(all: boolean, typed = all): FormChecks {
     linetype: ruled(string),
     lineweight: ruled(numberOrName),
     linetypeScale: ruled(number),
+    plotStyle: ruled(string),
   } as const;
 
   const justified = { style: ruled(string), align: ruled(string), valign: ruled(string) } as const;
@@ -692,6 +693,7 @@ function formChecks(all: boolean, typed = all): FormChecks {
         color: ruled(entityColor),
         transparency: ruled(numberOrName),
         scale: ruled(scale),
+        plotStyle: ruled(string),
         rotation: number,
         attributes: ruled(map(string)),
         view: string,
@@ -988,6 +990,8 @@ function formChecks(all: boolean, typed = all): FormChecks {
         frozen: ruled(boolean),
         locked: ruled(boolean),
         plot: ruled(boolean),
+        description: ruled(string),
+        plotStyle: ruled(string),
       },
     ),
   );
@@ -1044,7 +1048,7 @@ function formChecks(all: boolean, typed = all): FormChecks {
   const textStyle = record(
     fields<TextStyle>(
       { name: ruled(string), font: ruled(string) },
-      { widthFactor: ruled(number), obliqueAngle: ruled(number) },
+      { widthFactor: ruled(number), obliqueAngle: ruled(number), height: ruled(number) },
     ),
   );
 
@@ -1191,7 +1195,8 @@ function formChecks(all: boolean, typed = all): FormChecks {
     fields<Layout>(
       {
         name: ruled(string),
-        paper: ruled(string),
+        // lint judges the paper whole: a name, or a custom size.
+        paper: LEFT,
         viewports: table(viewport),
         entities: table(entity),
       },
@@ -1223,6 +1228,10 @@ function formChecks(all: boolean, typed = all): FormChecks {
       patterns: ruled(table(pattern)),
       // lint judges the style whole, as the builder does.
       pointStyle: LEFT,
+      // lint judges the list whole: each face is the reader's.
+      fonts: LEFT,
+      // lint judges them whole.
+      plotStyles: LEFT,
     },
   );
 

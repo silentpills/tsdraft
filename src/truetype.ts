@@ -17,6 +17,19 @@ export interface TrueType {
   readonly winDescent: number | undefined;
   /** True for the regular, static face of a family. */
   readonly regular: boolean;
+  /** True for a face that varies, which holds an `fvar` table: not one static face. */
+  readonly variable: boolean;
+  /** True for a bold face, as its `OS/2` selection or its `head` style says. */
+  readonly bold: boolean;
+  /** True for an italic face, as its `OS/2` selection or its `head` style says. */
+  readonly italic: boolean;
+  /** True for a face whose `post` table says every glyph is as wide as the next. */
+  readonly fixedPitch: boolean;
+  /**
+   * The serif style of its `OS/2` PANOSE numbers, from 0 to 15: 11, 12 and 13 are sans serif, 2 to
+   * 10 serif. 0 or 1 for a font that says nothing of it.
+   */
+  readonly serifStyle: number;
   /** The slant of its upright strokes, in degrees counterclockwise from vertical. */
   readonly italicAngle: number;
   /**
@@ -245,6 +258,15 @@ function read(bytes: Uint8Array): TrueType {
     ascent: i16(hhea.at + 4),
     descent: i16(hhea.at + 6),
     winDescent: os2 !== undefined && os2.length >= 78 ? u16(os2.at + 76) : undefined,
+    variable: tables.has("fvar"),
+    bold:
+      (os2 !== undefined && os2.length >= 64 && (u16(os2.at + 62) & 0x20) !== 0) ||
+      (u16(head.at + 44) & 1) !== 0,
+    italic:
+      (os2 !== undefined && os2.length >= 64 && (u16(os2.at + 62) & 0x01) !== 0) ||
+      (u16(head.at + 44) & 2) !== 0,
+    fixedPitch: post !== undefined && post.length >= 16 && view.getUint32(post.at + 12) !== 0,
+    serifStyle: os2 !== undefined && os2.length >= 34 ? view.getUint8(os2.at + 33) : 0,
     regular:
       os2 !== undefined &&
       os2.length >= 64 &&

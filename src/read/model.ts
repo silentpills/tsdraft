@@ -226,7 +226,7 @@ export interface ReadView {
 
 /** Header variables, each when the file states it. */
 export interface ReadHeader {
-  /** `$INSUNITS`: 1 inches, 2 feet, 4 millimeters, 5 centimeters, 6 meters, and others. */
+  /** `$INSUNITS`: 1 inches, 2 feet, 4 millimeters, 5 centimeters, 6 meters, 21 US survey feet, and others. */
   readonly insunits?: number;
   /** `$MEASUREMENT`: 0 English, 1 metric. */
   readonly measurement?: number;

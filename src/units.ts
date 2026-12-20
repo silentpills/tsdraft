@@ -7,6 +7,9 @@ import type { PaperUnit } from "./paper.ts";
 const SIZES = {
   in: ["imperial", 1],
   ft: ["imperial", 12],
+  // A viewport's scale is a ratio of paper units to drawing units, so 1" = 20' is 240 whichever
+  // foot the model is drawn in, as the leading CAD app's scales hold it.
+  ftUS: ["imperial", 12],
   mm: ["metric", 1],
   cm: ["metric", 10],
   m: ["metric", 1000],

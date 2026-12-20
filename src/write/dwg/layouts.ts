@@ -1,7 +1,7 @@
 // What tsdraft's R2018 DXF works out for a layout and does not export: the sizes of its page setup,
 // its limits, and the view of the viewport the leading CAD app keeps for the sheet as a whole. They
 // are stated here, and the writer's tests hold them to what toDXF prints.
-import { PAPERS, type PaperInfo } from "../../papers.ts";
+import { paperInfo, paperName, type PaperInfo } from "../../papers.ts";
 import type { Layout } from "../../drawing.ts";
 import { capped, dxfDouble } from "./numbers.ts";
 
@@ -9,10 +9,11 @@ const MM_PER_INCH = 25.4;
 
 /** What tsdraft knows of a layout's paper, which `lint` has checked is one of its papers. */
 export function paperOf(layout: Layout): PaperInfo {
-  const papers: Readonly<Record<string, PaperInfo>> = PAPERS;
-  const paper = papers[layout.paper];
+  const paper = paperInfo(layout.paper);
 
-  if (paper === undefined) throw new RangeError(`paper ${layout.paper} is not one of tsdraft's`);
+  if (paper === undefined) {
+    throw new RangeError(`paper ${paperName(layout.paper)} is not one of tsdraft's`);
+  }
 
   return paper;
 }

@@ -219,6 +219,9 @@ entity uses any other lineweight.
 - **Layer `0`.** Keep it thawed. It's the current layer, which the leading CAD app cannot freeze.
 - **Linetype scale.** Apply the same size rules as for a radius. The leading CAD app reads
   nonpositive scales as 1.
+- **Description.** Keep a layer's `description` to 255 characters with no control character.
+- **Plot style.** `plot-style` reports a style that is not one of the drawing's `plotStyles.named`.
+  It also reports a page setup's table of the other mode, `.ctb` against `.stb`.
 
 **R12** supports only `Continuous`, with no linetype scale, lineweights or layer states. Entities
 draw ByLayer without individual color, linetype or lineweight. R12 uses `Standard` text, left on the
@@ -311,8 +314,8 @@ the name.
 
 | Check            | Requirement                                                                                             |
 | ---------------- | ------------------------------------------------------------------------------------------------------- |
-| Paper            | Choose from `PAPERS`. If the plotter recognizes neither name nor size, it plots nothing.                |
-| Plot style table | Choose from `PLOT_STYLE_TABLES`. If the app lacks the table, it plots without one.                      |
+| Paper            | Choose from `PAPERS`, or give a firm's own size. If the plotter recognizes neither, it plots nothing.   |
+| Plot style table | Choose from `PLOT_STYLE_TABLES`, or name a `.ctb` or `.stb` file. A missing table plots without one.    |
 | Viewport         | Give points for corner and center, valid sizes for width and height, and a positive ratio.              |
 | Model height     | The file stores visible model height in place of scale. Keep it nonzero after rounding and below 1e100. |
 

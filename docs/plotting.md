@@ -140,7 +140,8 @@ and a drawing with no links plots exactly as it did before links existed.
 Text plots at the position and length given by `measureText`. Capital letters reach the specified
 text height.
 
-In `fonts`, supply each TrueType file under its name in `FONTS`.
+In `fonts`, supply each TrueType file under its name in `FONTS`. A [registered
+face](text.md#a-firms-own-faces) goes under its `fontFaceKey`.
 
 ```ts
 const fonts = { Arial: readFileSync("arial.ttf"), "Times New Roman": readFileSync("times.ttf") };

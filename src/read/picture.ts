@@ -265,6 +265,7 @@ export const UNITS: ReadonlyMap<number, Units> = new Map<number, Units>([
   [4, "mm"],
   [5, "cm"],
   [6, "m"],
+  [21, "ftUS"],
 ]);
 
 /** A name no file's name can be, to tell the styles and patterns the picture makes apart. */

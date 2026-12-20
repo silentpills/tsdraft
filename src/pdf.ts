@@ -42,8 +42,10 @@ export interface PdfOptions {
    * `{ Arial: bytes }`: the font's own file, or one made to its widths. The PDF embeds each, cut
    * to the letters it uses. A run of a paragraph in bold is set in the file of its font's bold
    * face, by the font's name and ` Bold`, such as `{ "Arial Bold": bytes }`, which `boldFontKey`
-   * gives. A text in a font with no file here, or with a file `pdfFace` does
-   * not take, and a text in an SHX font, is set in a standard face that is not embedded.
+   * gives. A registered face of `createDrawing({ fonts })` is keyed by its `fontFaceKey`, such
+   * as `{ "IBM Plex Sans Condensed Bold": bytes }`. A text in a font with no file here, or with a
+   * file `pdfFace` does not take, and a text in an SHX font, is set in a standard face that is
+   * not embedded.
    */
   readonly fonts?: Readonly<Record<string, Uint8Array>>;
   /**
@@ -583,9 +585,22 @@ function embeddable(font: string, file: Uint8Array): TrueType | undefined {
   if (info && info.capHeight === undefined) return undefined;
   const read = readTrueType(file);
 
-  if (isString(read) || (!info && (read.family !== font || !read.regular))) return undefined;
+  if (isString(read) || (!info && !isFaceNamed(read, font))) return undefined;
 
   return read;
+}
+
+/**
+ * Whether a file is the face a picture names: its family for a regular face, as a supplied face
+ * is named, or `fontFaceKey` of a bold or italic one, such as `IBM Plex Sans Condensed Bold`.
+ */
+function isFaceNamed(read: TrueType, font: string): boolean {
+  if (read.family === undefined || read.variable) return false;
+
+  if (!read.bold && !read.italic) return read.family === font;
+  const suffix = [read.bold ? "Bold" : "", read.italic ? "Italic" : ""].filter(Boolean).join(" ");
+
+  return `${read.family} ${suffix}` === font;
 }
 
 /** The characters Windows-1252 puts at 0x80 to 0x9F, by their code there. */
@@ -1186,7 +1201,7 @@ class PdfWriter {
       const top = read?.ink(read.glyph(65))?.[3];
 
       const capital =
-        read?.family === font
+        read !== undefined && isFaceNamed(read, font)
           ? (own ?? (top && top > 0 ? top / read.unitsPerEm : undefined))
           : (read?.capHeight ?? own);
 

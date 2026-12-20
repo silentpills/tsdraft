@@ -756,6 +756,7 @@ const INSUNITS = new Map<number, Units>([
   [4, "mm"],
   [5, "cm"],
   [6, "m"],
+  [21, "ftUS"],
 ]);
 
 /** The definition lists of `EditDefinitions`, and the table of the file each is held in. */
@@ -1037,7 +1038,7 @@ export const EDIT_LIMITS = {
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const SHA = /^[0-9a-f]{64}$/;
 const HANDLE = /^[0-9A-Fa-f]{1,16}$/;
-const UNITS: ReadonlySet<string> = new Set(["in", "ft", "mm", "cm", "m"]);
+const UNITS: ReadonlySet<string> = new Set(["in", "ft", "ftUS", "mm", "cm", "m"]);
 
 const KINDS: ReadonlySet<string> = new Set([
   "erase",

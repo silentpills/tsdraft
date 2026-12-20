@@ -287,8 +287,8 @@ test("a layout's name is held to the leading CAD app's rules, at compile time an
   refused(() => d.layout("A ", { paper: "ARCH D" }, () => {}), /start or end with a space/);
   // @ts-expect-error a paper that is not in the list
   refused(() => d.layout("A", { paper: "A1" }, () => {}), /must be one of PAPERS/);
-  // @ts-expect-error a plot style table that is not in the list
-  refused(() => d.layout("A", { paper: "ARCH D", plotStyle: "mine.ctb" }, () => {}), /plot style/);
+  // @ts-expect-error a plot style table is a .ctb or .stb file
+  refused(() => d.layout("A", { paper: "ARCH D", plotStyle: "mine.pc3" }, () => {}), /plot style/);
   refused(() => d.layout("x".repeat(256), { paper: "ARCH D" }, () => {}), /255 characters/);
   // @ts-expect-error a control character
   refused(() => d.layout("A\tB", { paper: "ARCH D" }, () => {}), /control characters/);
@@ -664,7 +664,8 @@ test("lint repeats every layout rule for a drawing built another way", () => {
   assert.match(one([{ ...goodData, name: "model" }]), /cannot be named Model/);
   assert.match(one([{ ...goodData, paper: "A0" }]), /error layout: .*must be one of PAPERS/);
   assert.match(one([{ ...goodData, paper: null }]), /must be one of PAPERS/);
-  assert.match(one([{ ...goodData, plotStyle: "x.ctb" }]), /error layout: .*plot style table/);
+  assert.match(one([{ ...goodData, plotStyle: "x.pc3" }]), /error layout: .*plot style table/);
+  assert.match(one([{ ...goodData, plotStyle: "Apollo.stb" }]), /error layout: .*plots by color/);
   assert.match(one([{ ...goodData, plotStyle: null }]), /plot style table/);
   assert.match(one([{ ...goodData, viewports: null }]), /layouts\[0\].viewports must be an array/);
   assert.match(one([{ ...goodData, entities: {} }]), /layouts\[0\].entities must be an array/);

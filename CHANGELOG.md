@@ -1,5 +1,38 @@
 # Changelog
 
+## Unreleased
+
+Draw to a firm's own CAD standard: its TrueType faces, paper, plot style tables and named plot
+styles. If you handle every `LintRule`, add `"plot-style"`.
+
+- Set a text style in any static TrueType face, of any weight. `readFontFace(file, bytes)`
+  measures it, `createDrawing({ fonts })` registers the list, and `textStyle({ font: file })`
+  names a face by its file. The STYLE record holds the file, and its extended data the family
+  and its pitch and family with the bold and italic flags. Measurements, `toSVG` and `lint` use
+  the face's metrics, and `toPDF` embeds it under `fontFaceKey(face)`. See
+  [A firm's own faces](docs/text.md#a-firms-own-faces).
+- Give a text style a fixed height with `textStyle({ height })`. A text or paragraph without a
+  height of its own takes it.
+- Set a run of a paragraph in another registered face of its style's family with `\f`, such as
+  `{\fIBM Plex Sans Condensed|b1|i0|c0|p34;GEOMETRIC DATUMS:}`. The MTEXT keeps the codes as
+  given, and the preview and the PDF set the run in the bold face.
+- Draw in US survey feet with `units: "ftUS"`, stored as `$INSUNITS` 21.
+- Give a layout a paper of the firm's own size, such as
+  `paper: { name: "APOLLO 18X26", width: 26, height: 18 }`. It plots full bleed on
+  `DWG To PDF.pc3` with the media `APOLLO 18X26_(26.00_x_18.00_Inches)`, or the `media` given.
+  `paperInfo` and `paperName` read either kind of paper. See
+  [A paper of the firm's own](docs/layouts.md#a-paper-of-the-firms-own).
+- Name a firm's own plot style table, `.ctb` or `.stb`, as a layout's `plotStyle`, or for model
+  space and every layout with `createDrawing({ plotStyles: { table } })`.
+- Plot with named plot styles: `plotStyles: { table: "Apollo.stb", named: [...] }` sets
+  `$PSTYLEMODE` 0 and writes each style to the `ACAD_PLOTSTYLENAME` dictionary. A layer's and
+  an entity's `plotStyle` names its style. See [Named plot styles](docs/layouts.md#named-plot-styles).
+- Give a layer a `description`, which the leading CAD app's layer manager shows.
+- `lint` reports a plot style the drawing does not list, or a table of the other mode, with the
+  new rule `plot-style`. Breaking: exhaustive checks of `LintRule` need `"plot-style"`.
+- The DWG reader and editor decode an entity that has a plot style of its own. In a DWG of 2007
+  or later its plot style flags follow its shadow flags. They were read before its material flags.
+
 ## 0.9.0
 
 Write and edit DWG files with tsdraft alone, under the MIT license, and link sheets to each

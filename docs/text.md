@@ -81,8 +81,8 @@ const note = measureParagraph({ value: "SEE PLAN ABOVE", height: 0.125, width: 1
    regular TrueType face that permits subset embedding.
 2. Build, check and write from `read` in the example. The original drawing and global font list stay
    unchanged.
-3. For PDF, pass the same bytes in `fonts` under `face.family`. An SVG viewer needs access to the
-   font. New text styles remain limited to `FONTS`.
+3. For PDF, pass the same bytes in `fonts` under `face.family`. An SVG viewer needs the font. A
+   new text style takes a `FONTS` name or a [registered face](#a-firms-own-faces).
 
 The copy retains measurements only. Supply the faces again after another read or a JSON reload.
 
@@ -102,6 +102,51 @@ note can still select a different face.
 
 Check `notes.approximate` for notes laid out with a supplied file. A letter's stored bounds can
 extend past its ink and move the last word to another line. Stacks such as `\S1/2;` are estimates.
+
+## A firm's own faces
+
+A new drawing can set its text styles in any static TrueType face, of any weight. Measure each face
+with `readFontFace` and register the list with `createDrawing({ fonts })`. R2018 only.
+
+```ts
+import { readFileSync } from "node:fs";
+import { createDrawing, fontFaceKey, readFontFace, toPDF } from "tsdraft";
+
+const files = ["IBMPlexSansCondensed-Regular.ttf", "IBMPlexSansCondensed-Bold.ttf"];
+const bytes = files.map((file) => readFileSync(`fonts/${file}`));
+const fonts = files.map((file, i) => readFontFace(file, bytes[i]!));
+const d = createDrawing({ units: "ftUS", fonts });
+d.textStyle({ name: "PSR081-001X", font: "IBMPlexSansCondensed-Regular.ttf", height: 0.0805 });
+d.text([0, 0], "HT1863", { style: "PSR081-001X" });
+const pdf = toPDF(d.build(), {
+  fonts: Object.fromEntries(fonts.map((face, i) => [fontFaceKey(face), bytes[i]!])),
+});
+```
+
+| Part of the style | What the file holds                                                                     |
+| ----------------- | --------------------------------------------------------------------------------------- |
+| `font`            | The face's file name, which the style names as its font                                 |
+| Extended data     | The family, and its pitch and family with 0x02000000 for bold and 0x01000000 for italic |
+| `height`          | A fixed height. A text or paragraph without its own height takes it                     |
+
+Measurements, wrapping, `toSVG` and `lint` use the face's own metrics. `toPDF` embeds each face
+given under its `fontFaceKey`: the family, with ` Bold`, ` Italic` or ` Bold Italic` after it.
+
+Install the same files beside the leading CAD app's fonts. A file it lacks plots in a stand-in.
+
+### A bold run in a paragraph
+
+A paragraph in such a style can set a run in another registered face of its family with a `\f`
+code. `b1` picks the bold face and `i1` the italic. `c` and `p` are kept as written.
+
+```ts
+const note: string =
+  "\\pxqj;THE STATION IS A DISK. {\\fIBM Plex Sans Condensed|b1|i0|c0|p34;GEOMETRIC DATUMS:} NAD 83";
+d.paragraph(note, { at: [0, 10], width: 6, style: "PSR081-001X", align: "left", valign: "top" });
+```
+
+The written MTEXT carries the codes as given. A family the drawing registers is no type the
+compiler knows, so pass such a value as a `string`. `lint` refuses it in a style set in another font.
 
 ## Justification
 

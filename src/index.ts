@@ -83,6 +83,7 @@ export {
   type PointOptions,
   type PointEntity,
   type PointStyle,
+  type PlotStyles,
   type PointFigure,
   type SplineOptions,
   type ControlSpline,
@@ -298,7 +299,14 @@ export { FONT_METRICS, FONT_METRICS_RANGES, type FontMetrics } from "./font-metr
 
 export { capHeightOf, FONTS, type Font, type FontInfo } from "./fonts.ts";
 
-export { readTextFont, textFontOf, withTextFonts, type TextFont } from "./text-font.ts";
+export {
+  fontFaceKey,
+  readFontFace,
+  readTextFont,
+  textFontOf,
+  withTextFonts,
+  type TextFont,
+} from "./text-font.ts";
 
 export { idHandle } from "./handles.ts";
 
@@ -461,6 +469,10 @@ export { boldFontKey, pdfFace, svgToPDF, toPDF, type PdfOptions, type PdfSheet }
 export {
   PAPERS,
   PLOT_STYLE_TABLES,
+  paperInfo,
+  paperName,
+  type CustomPaper,
+  type LayoutPaper,
   type Paper,
   type PaperInfo,
   type PlotStyleTable,

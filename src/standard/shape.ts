@@ -474,7 +474,7 @@ const LAYER = record<LayerDocument>("layer", "a layer", {
 
 const ROLE_FIELDS = {
   font: {
-    node: string({ enum: Object.keys(FONTS) }, fontProblem),
+    node: string({ enum: Object.keys(FONTS) }, (font) => fontProblem(font)),
     description: "One of FONTS, as the leading CAD app stores it",
     required: true,
   },
@@ -603,6 +603,7 @@ const unitsOf = (what: string): Node =>
   record<NonNullable<DimensionStyleDocument["writing"]>>("writings", what, {
     in: { node: WRITING, description: "In a drawing in inches" },
     ft: { node: WRITING, description: "In a drawing in feet" },
+    ftUS: { node: WRITING, description: "In a drawing in US survey feet" },
     mm: { node: WRITING, description: "In a drawing in millimetres" },
     cm: { node: WRITING, description: "In a drawing in centimetres" },
     m: { node: WRITING, description: "In a drawing in metres" },

@@ -3,6 +3,7 @@
 // a value through `parseParagraph`.
 import { FONTS, isFont, nearestFont, type Font } from "./fonts.ts";
 import { isString } from "./guards.ts";
+import { faceNamed, type TextFont } from "./text-font.ts";
 
 /** How deep a paragraph's braces may nest. */
 export const PARAGRAPH_NESTING = 16;
@@ -21,6 +22,9 @@ export const PARAGRAPH_PRIVATE_USE =
 
 export const PARAGRAPH_NEVER_CLOSED =
   "A { in the paragraph is never closed by a }. Write \\{ for a brace";
+
+export const PARAGRAPH_FACE_OUTSIDE =
+  "The paragraph's \\f code names a face the drawing registers, which only a paragraph whose text style is set in a registered face may name. Give the paragraph such a style";
 
 export const PARAGRAPH_NEVER_OPENED = "A } in the paragraph closes no {. Write \\} for a brace";
 export const PARAGRAPH_TOO_DEEP = `The paragraph's braces nest more than ${PARAGRAPH_NESTING} deep`;
@@ -145,6 +149,11 @@ export interface RunFormat {
   /** The font of `FONTS` a `\f` or `\F` code set, or undefined for the paragraph's own. */
   readonly font: Font | undefined;
   /**
+   * The registered face a `\f` code set by its family, bold and italic as its options say, in
+   * place of `font`, which is then undefined. Undefined for none.
+   */
+  readonly face?: TextFont;
+  /**
    * True where a `\f` or `\F` code named a font that is not one of `FONTS`, so `font` stands in
    * for it, to draw and measure the run: for a `\f` code the font of `FONTS` nearest it, and for a
    * `\F` code an SHX font, the one around it when that is an SHX font. Where `font` is undefined,
@@ -245,6 +254,8 @@ export interface ParsedParagraph {
   readonly ownDiameter: boolean;
   /** True when it holds a `\N`, which starts the next column. */
   readonly columnBreak: boolean;
+  /** The registered faces its `\f` codes name, each once. Missing or empty for none. */
+  readonly faces?: readonly TextFont[];
 }
 
 const PLAIN: RunFormat = {
@@ -397,6 +408,7 @@ function sameFormat(a: RunFormat, b: RunFormat): boolean {
     a.bold === b.bold &&
     (a.standIn ?? false) === (b.standIn ?? false) &&
     a.font === b.font &&
+    a.face === b.face &&
     a.size === b.size &&
     a.height === b.height &&
     a.widthFactor === b.widthFactor &&
@@ -406,11 +418,11 @@ function sameFormat(a: RunFormat, b: RunFormat): boolean {
   );
 }
 
-/** A format with no stand-in, which a font code of `FONTS` gives. */
+/** A format with no stand-in and no registered face, which a font code of `FONTS` gives. */
 function withoutStandIn(format: RunFormat): RunFormat {
-  const { standIn, ...rest } = format;
+  const { standIn, face, ...rest } = format;
 
-  return standIn === undefined ? format : rest;
+  return standIn === undefined && face === undefined ? format : rest;
 }
 
 /**
@@ -422,8 +434,8 @@ function withoutStandIn(format: RunFormat): RunFormat {
  * font is drawn. A `\F` code that names one sets an SHX font: the font around it when that is an
  * SHX font, else `simplex.shx`.
  */
-export function parseParagraph(value: string): ParsedParagraph {
-  return parseParagraphIn(value);
+export function parseParagraph(value: string, faces?: readonly TextFont[]): ParsedParagraph {
+  return parseParagraphIn(value, undefined, undefined, undefined, faces);
 }
 
 /**
@@ -481,15 +493,18 @@ export type ParagraphToken = (at: number) => number;
  * one of `FONTS` is no problem when `fileFont` answers true for it, and its refusal says what
  * `fileFont` answers otherwise. A name of `FONTS` is held to its rules alone. A `\p` code it does
  * not lay out is no problem when `fileProperty` answers true for it, and is laid out as far as it
- * is read, as in a file's text.
+ * is read, as in a file's text. A `\f` code may name the family of a face of `faces`, a drawing's
+ * registered faces, with `b1` for its bold face and `i1` for its italic.
  */
 export function parseParagraphIn(
   value: string,
   fileFont?: FileFont,
   fileProperty?: FileProperty,
   token?: ParagraphToken,
+  faces?: readonly TextFont[],
 ): ParsedInFile {
   const fileFonts: FileFontUse[] = [];
+  const facesNamed: TextFont[] = [];
   const fileProperties: string[] = [];
   const pieces: ParagraphPiece[] = [];
   let problem: string | undefined;
@@ -617,7 +632,16 @@ export function parseParagraphIn(
 
   if (saved.length > 0 || deeper > 0) broke(PARAGRAPH_NEVER_CLOSED);
 
-  return { pieces, problem, ownDiameter, columnBreak, fileFonts, fileProperties, malformed };
+  return {
+    pieces,
+    problem,
+    ownDiameter,
+    columnBreak,
+    fileFonts,
+    fileProperties,
+    malformed,
+    ...(facesNamed.length > 0 && { faces: facesNamed }),
+  };
 
   /** Reads the code after a backslash at `at`, and gives where the value goes on after it. */
   function code(at: number): number {
@@ -754,6 +778,33 @@ export function parseParagraphIn(
     return at + 1;
   }
 
+  /** Sets a registered face a `\f` code names, checking its options, and goes on after its `;`. */
+  function faceCode(face: TextFont, parts: readonly string[], end: number): number {
+    let given = 0;
+
+    for (let k = 1; k < parts.length; k++) {
+      const option = parts[k]!;
+
+      if (option !== "b0" && option !== "b1" && option !== "i0" && option !== "i1") {
+        if (!isNumbered(option)) {
+          fail(paragraphFontOption("f", option));
+          continue;
+        }
+      }
+
+      // SAFETY: an option that comes here is b0, b1, i0 or i1, or c or p and a number.
+      const bit = OPTION_BITS[option[0] as "b" | "i" | "c" | "p"];
+
+      if (given & bit) fail(paragraphFontOptionTwice("f", option[0]!));
+      given |= bit;
+    }
+
+    if (!facesNamed.includes(face)) facesNamed.push(face);
+    set({ ...withoutStandIn(format), font: undefined, bold: false, face });
+
+    return end + 1;
+  }
+
   /** Reads a `\f` or `\F` code from after its letter, up to its `;`. */
   function font(letter: "f" | "F", at: number): number {
     const end = value.indexOf(";", at);
@@ -768,6 +819,14 @@ export function parseParagraphIn(
     const parts = code.split("|");
     const name = parts[0]!;
     const known = isFont(name) ? name : undefined;
+
+    // A registered face, by its family, bold and italic as the options say.
+    const face =
+      known === undefined && letter === "f" && faces !== undefined && faces.length > 0
+        ? faceNamed(faces, name, parts.includes("b1"), parts.includes("i1"))
+        : undefined;
+
+    if (face !== undefined) return faceCode(face, parts, end);
     const answer = known === undefined ? fileFont?.(letter, code) : undefined;
     const taken = answer === true;
 
